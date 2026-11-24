@@ -407,17 +407,19 @@ android {
 The release job in `.github/workflows/ci.yml` implements signing in its "Resolve signing
 keystore" step. Secrets reach the step only through its `env:` block; no `${{ secrets.* }}`
 expression is interpolated into `run:` script text, so a secret value can never be parsed
-as shell. `pull_request` runs receive empty values and always sign with a throwaway
-keystore, so PR-controlled build code never sees release secrets (SEC-01).
+as shell. Only a `push` to `main` or a `v*` tag receives them: `pull_request` and
+`workflow_dispatch` runs (a dispatch can target any branch) receive empty values and
+always sign with a throwaway keystore, so unreviewed build code never sees release
+secrets (SEC-01, SEC-02). Every secret expression in the `release` job carries this gate.
 
 ```yaml
 # .github/workflows/ci.yml (release job — signing, abridged)
 - name: Resolve signing keystore
   env:
-    KEYSTORE_B64:   ${{ github.event_name != 'pull_request' && secrets.KEYSTORE_BASE64 || '' }}
-    STORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.KEYSTORE_STORE_PASSWORD || '' }}
-    KEY_PASSWORD:   ${{ github.event_name != 'pull_request' && secrets.KEYSTORE_KEY_PASSWORD || '' }}
-    KEY_ALIAS:      ${{ github.event_name != 'pull_request' && secrets.KEYSTORE_KEY_ALIAS || '' }}
+    KEYSTORE_B64:   ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.KEYSTORE_BASE64 || '' }}
+    STORE_PASSWORD: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.KEYSTORE_STORE_PASSWORD || '' }}
+    KEY_PASSWORD:   ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.KEYSTORE_KEY_PASSWORD || '' }}
+    KEY_ALIAS:      ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.KEYSTORE_KEY_ALIAS || '' }}
   run: |
     # Decode KEYSTORE_B64; validate it with
     #   keytool -list -storepass "${STORE_PASSWORD:-}" ...

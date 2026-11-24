@@ -1,13 +1,14 @@
-// CM-053: pull_request CI runs must never see release secrets, must still
-// exercise the release build with a throwaway keystore, must keep those
-// artifacts out of the publish path, and must delete signing files at job end.
+// CM-053: CI runs other than a main/v* tag push (pull requests, dispatches)
+// must never see release secrets, must still exercise the release build with
+// a throwaway keystore, must keep those artifacts out of the publish path, and
+// must delete signing files at job end.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yaml/yaml.dart';
 
 final _gatedSecret = RegExp(
-  r"^\$\{\{ github\.event_name != 'pull_request' && secrets\.(\w+) \|\| '' \}\}$",
+  r"^\$\{\{ github\.event_name == 'push' && \(github\.ref == 'refs/heads/main' \|\| startsWith\(github\.ref, 'refs/tags/v'\)\) && secrets\.(\w+) \|\| '' \}\}$",
 );
 
 const _releaseSecrets = {
@@ -52,7 +53,8 @@ void main() {
     expect((workflow['on'] as YamlMap).containsKey('pull_request'), isTrue);
   });
 
-  test('every secret the release job reads is blanked on pull_request', () {
+  test('every secret the release job reads is blanked unless a main/v* tag push',
+      () {
     final referenced = <String>{};
     for (final value in _strings(release)) {
       if (!value.contains('secrets.')) continue;
