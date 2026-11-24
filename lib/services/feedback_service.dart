@@ -262,17 +262,9 @@ class FeedbackService {
           // Per-item try/catch: a single bad row must not strand the rest of the queue.
           try {
             final raw = box.get(key);
-            if (raw == null || raw is! Map) {
-              await box.delete(key);
-              continue;
-            }
-            final map = Map<String, dynamic>.from(raw);
-            if (!_isValid(map, hmacKey)) {
-              gameLogger.w('FeedbackService.flushQueue: dropping invalid item key=$key');
-              await box.delete(key);
-              continue;
-            }
-            final item = PendingFeedback.fromMap(map);
+            // Gone since the sweep: a concurrent _enqueue dropped it to make room.
+            if (raw is! Map) continue;
+            final item = PendingFeedback.fromMap(Map<String, dynamic>.from(raw));
             final due = item.nextRetryAt;
             if (due != null && due.isAfter(_now())) continue;
             final refusal = await _rateLimitRefusal('flushQueue');
