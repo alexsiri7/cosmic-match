@@ -15,11 +15,12 @@ WORKFLOW = pathlib.Path(__file__).resolve().parents[1] / "workflows" / "generate
 MAIN_ONLY = "github.ref == 'refs/heads/main'"
 SCREENSHOTS = [f"{device}_{i}" for device in ("phone", "tablet7", "tablet10") for i in (1, 2, 3)]
 CHECKOUT = "actions/checkout@"
-DOWNLOAD = "actions/download-artifact@"
-# The write job's scripts, verbatim. Pinned rather than parsed: any shell
-# check short of a full parser misses forms that run other code (redirection,
-# process substitution, `NAME=value cmd`, `git -c alias.x='!cmd'`), so every
-# edit to code holding the write token must change this test too.
+# The write job is pinned whole, scripts verbatim, rather than parsed: any
+# shell check short of a full parser misses forms that run other code
+# (redirection, process substitution, `NAME=value cmd`, `git -c alias.x='!cmd'`),
+# and keys outside the scripts (env such as BASH_ENV, defaults, container,
+# runs-on, action SHAs) change what runs too. Every edit to the job holding the
+# write token must change this test.
 COPY_SCRIPT = f"""\
 for name in {' '.join(SCREENSHOTS)}; do
   cp "$RECORDED/$name.png" "test/screenshot/goldens/$name.png"
@@ -69,29 +70,35 @@ class GenerateScreenshots(unittest.TestCase):
         self.assertEqual(upload["with"]["path"], "test/screenshot/goldens/")
 
     def test_write_job_runs_no_repository_code(self):
-        job = load()["jobs"]["open-pr"]
-        self.assertEqual(job["needs"], "record")
-        self.assertEqual(job["permissions"], {"contents": "write", "pull-requests": "write"})
-        actions = [s["uses"].split("@")[0] for s in job["steps"] if "uses" in s]
-        self.assertEqual(actions, ["actions/checkout", "actions/download-artifact"])
-        download = next(s for s in job["steps"] if s.get("uses", "").startswith(DOWNLOAD))
-        self.assertEqual(download["with"]["name"], "screenshot-goldens")
-        # The artifact lands outside the checkout and is copied in by name only.
-        self.assertTrue(download["with"]["path"].startswith("${{ runner.temp }}"))
-        self.assertNotIn("defaults", job)
-        self.assertEqual([s for s in job["steps"] if "run" in s], [
-            {
-                "name": "Copy goldens into the repository",
-                "env": {"RECORDED": "${{ runner.temp }}/goldens"},
-                "run": COPY_SCRIPT,
-            },
-            {
-                "name": "Commit and open PR",
-                "env": {"GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}"},
-                "run": COMMIT_SCRIPT,
-            },
-        ])
-
+        workflow = load()
+        # Workflow-level env and defaults (e.g. BASH_ENV, run.shell) reach every job.
+        self.assertEqual(sorted(map(str, workflow)), ["True", "jobs", "name"])
+        self.assertEqual(workflow["jobs"]["open-pr"], {
+            "name": "Update store-listing screenshots",
+            "needs": "record",
+            "if": MAIN_ONLY,
+            "runs-on": "ubuntu-latest",
+            "timeout-minutes": 10,
+            "permissions": {"contents": "write", "pull-requests": "write"},
+            "steps": [
+                {"uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"},
+                {
+                    "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+                    # Outside the checkout: only the copy step brings files in, by name.
+                    "with": {"name": "screenshot-goldens", "path": "${{ runner.temp }}/goldens"},
+                },
+                {
+                    "name": "Copy goldens into the repository",
+                    "env": {"RECORDED": "${{ runner.temp }}/goldens"},
+                    "run": COPY_SCRIPT,
+                },
+                {
+                    "name": "Commit and open PR",
+                    "env": {"GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}"},
+                    "run": COMMIT_SCRIPT,
+                },
+            ],
+        })
 
 if __name__ == "__main__":
     unittest.main()
