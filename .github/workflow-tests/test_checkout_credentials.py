@@ -11,8 +11,10 @@ import unittest
 
 import yaml
 
+from test_generate_screenshots import WORKFLOW as SCREENSHOTS_WORKFLOW, WRITE_JOB
+
 WORKFLOWS = pathlib.Path(__file__).resolve().parents[1] / "workflows"
-PUSHES_WITH_CHECKOUT_TOKEN = {("generate-screenshots.yml", "open-pr")}
+PUSHES_WITH_CHECKOUT_TOKEN = {(SCREENSHOTS_WORKFLOW.name, WRITE_JOB)}
 
 
 class CheckoutCredentials(unittest.TestCase):
