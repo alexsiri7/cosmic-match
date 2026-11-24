@@ -571,12 +571,26 @@ All direct dependencies use caret (`^`) constraints in `pubspec.yaml`, allowing 
 | Hash-pinned Python lock | `store-listing/requirements.txt` compiled from `requirements.in` by `pip-compile --generate-hashes`; `setup-store-listing.yml` installs with `--require-hashes` | Every direct and transitive package in the job holding `PLAY_SERVICE_ACCOUNT_JSON` must match a recorded hash (SEC-18, #321) |
 | Caret constraints | `^` prefix on all direct deps | Allow security patches; block breaking changes |
 | Gradle wrapper checksum | `distributionSha256Sum` in `android/gradle/wrapper/gradle-wrapper.properties` | Wrapper refuses a distribution ZIP whose SHA-256 differs from the official hash for the pinned `distributionUrl`; update both together on a Gradle bump |
+| Gradle dependency verification | `android/gradle/verification-metadata.xml` records a SHA-256 for every plugin, library and Flutter engine artifact the debug, profile and release builds resolve; Gradle enforces it in strict mode on every build (guarded by `.github/workflow-tests/test_gradle_verification.py`) | The release job holding the signing key refuses any Gradle dependency whose SHA-256 differs from the committed one (SEC-12, #480) |
 | SHA-pinned actions | Every `uses:` in `.github/workflows/` names a full commit SHA with a version comment | A moved or compromised action tag cannot change what CI runs |
 | OpenSpec npm lockfile | `.github/openspec/package-lock.json` pins `@fission-ai/openspec` with integrity hashes; `openspec.yml` installs it with `npm ci --ignore-scripts` (guarded by `.github/workflow-tests/test_openspec_pinned.py`) | The spec validator runs a reviewed version instead of whatever was last published (#318) |
 | Write-token isolation | `generate-screenshots.yml` records goldens in a `contents: read` job whose checkout sets `persist-credentials: false`; only the separate `open-pr` job holds `contents: write` and `pull-requests: write`, and it runs no repository code (guarded by `.github/workflow-tests/test_generate_screenshots.py`) | A compromised package or branch code run by `flutter pub get`/`flutter test` cannot read a token that pushes or opens PRs (SEC-04, #472) |
 | Automated CVE monitoring | `.github/dependabot.yml` (weekly; `pub`, `github-actions`, `pip` for `store-listing/`, `gradle` for `android/`, `npm` for `.github/openspec/`) | Dependabot opens PRs when vulnerabilities found |
 
 **Note**: `pubspec.lock` must be updated and recommitted whenever a dependency is added, removed, or upgraded. Never run `flutter pub upgrade` without reviewing the resulting lock diff. Likewise, change `store-listing/requirements.in`, never `requirements.txt` by hand, then regenerate the lock from `store-listing/` with `pip-compile --generate-hashes --strip-extras --output-file=requirements.txt requirements.in` under Python 3.12 (the runner's interpreter).
+
+**Note**: `android/gradle/verification-metadata.xml` must be regenerated whenever a Gradle plugin or library, a Flutter plugin with Android code, or the pinned Flutter version changes; until then the `Release` job fails verification, so Dependabot `gradle` and `pub` PRs need the regenerated file pushed to their branch. Regenerate from the repository root under the CI Flutter version with JDK 17:
+
+```bash
+rm -f android/gradle/verification-metadata.xml
+flutter pub get --enforce-lockfile
+W="--write-verification-metadata sha256 --refresh-dependencies"
+flutter build apk --debug   && (cd android && ./gradlew $W assembleDebug)
+flutter build apk --profile && (cd android && ./gradlew $W assembleProfile)
+flutter build apk --release && (cd android && ./gradlew $W assembleRelease bundleRelease)
+```
+
+Keep `--refresh-dependencies`: generating from a warm cache omits BOM and parent-POM entries that a cold-cache CI build verifies. Each mode's `flutter build` must run just before its `./gradlew` invocation, because the generated plugin registrant differs per mode. Review the diff: only components whose versions changed may change hashes, and a different `sha256` for an unchanged group:name:version is a tamper signal to investigate, not to accept. Never pass a lenient or off verification mode, or delete the file, to unblock a PR.
 
 ### 11.2 Constraints
 
