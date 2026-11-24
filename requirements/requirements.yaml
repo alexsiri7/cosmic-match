@@ -748,7 +748,7 @@ requirements:
 
   - id: CM-058
     title: Toolchain and transitive dependency pinning
-    statement: "The system shall resolve every build-time dependency beyond pubspec.lock from a committed, integrity-checked pin (commit-SHA-pinned GitHub Actions, a checksummed Gradle wrapper, Gradle dependency checksums, hash-pinned pip requirements and the OpenSpec npm lockfile), shall keep every pinned ecosystem under weekly Dependabot updates, and shall fail CI when a workflow stops enforcing the pub, pip or npm lock."
+    statement: "The system shall resolve every build-time dependency beyond pubspec.lock from a committed, integrity-checked pin (commit-SHA-pinned GitHub Actions, a checksummed Gradle wrapper, Gradle dependency checksums, hash-pinned pip requirements and the OpenSpec npm lockfile), shall keep every pinned ecosystem under weekly Dependabot updates, and shall fail CI when a workflow stops enforcing the pub, pip or npm lock or Gradle dependency verification."
     category: constraint
     priority: must
     status: active
