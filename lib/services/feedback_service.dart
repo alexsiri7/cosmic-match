@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show HttpDate, HttpException;
+import 'dart:math' show Random;
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
@@ -30,6 +31,12 @@ int? feedbackIssueNumber(String? url) {
 class FeedbackService {
   static const _boxName = 'feedback_worker_queue';
   static const _maxQueueSize = 20;
+
+  static final _idRng = Random.secure();
+
+  /// 128 random bits, hex — stable for the life of the queued item (#307).
+  static String _newFeedbackId() =>
+      List.generate(16, (_) => _idRng.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
 
   /// Null when the configured URL is empty or not HTTPS; nothing is sent then.
   final Uri? _workerUri;
@@ -178,14 +185,14 @@ class FeedbackService {
     }
 
     final item = PendingFeedback(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      id: _newFeedbackId(),
       type: type,
       message: trimmed,
       screenshotB64: effectiveScreenshot,
       appVersion: appVersion,
       os: os,
       device: device,
-      createdAt: DateTime.now(),
+      createdAt: _now(),
     );
 
     // Every POST is charged, even one that fails and is queued; otherwise
@@ -466,9 +473,25 @@ class FeedbackService {
   /// Returns whether [item] was persisted.
   Future<bool> _enqueue(PendingFeedback item) async {
     final stored = await _withBox<bool>('_enqueue', (box, hmacKey) async {
-      // Enforce max queue size — drop oldest if full
+      // Enforce max queue size — drop oldest by createdAt if full. Hive
+      // iterates box.keys in sorted-key order, not insertion order, so this
+      // cannot use box.deleteAt(0) now that ids are random hex (SEC-01/C1)
+      // instead of monotonically increasing timestamp strings.
       while (box.length >= _maxQueueSize) {
-        await box.deleteAt(0);
+        dynamic oldestKey;
+        DateTime? oldestCreatedAt;
+        for (final key in box.keys) {
+          final raw = box.get(key);
+          if (raw is! Map) continue;
+          final createdAt = DateTime.tryParse(raw['createdAt'] as String? ?? '');
+          if (createdAt == null) continue;
+          if (oldestCreatedAt == null || createdAt.isBefore(oldestCreatedAt)) {
+            oldestKey = key;
+            oldestCreatedAt = createdAt;
+          }
+        }
+        if (oldestKey == null) break;
+        await box.delete(oldestKey);
       }
 
       await box.put(item.id, item.toMap(hmacKey));
