@@ -476,7 +476,7 @@ requirements:
 
   - id: CM-038
     title: Store screenshots generated from goldens
-    statement: "When the screenshot workflow is dispatched, the system shall regenerate phone/7-inch/10-inch store screenshots from Flutter golden tests and open a PR updating store-listing/screenshots, keeping Play Store imagery in sync with the actual UI."
+    statement: "When the screenshot workflow is dispatched on main, the system shall regenerate phone/7-inch/10-inch store screenshots from Flutter golden tests and open a PR updating store-listing/screenshots, keeping Play Store imagery in sync with the actual UI."
     category: constraint
     priority: may
     status: active
@@ -484,6 +484,8 @@ requirements:
     acceptance:
       - "generate-screenshots.yml records test/screenshot goldens with --update-goldens and copies all 9 images into store-listing/screenshots"
       - "No PR is opened when the rendered screenshots are unchanged"
+      - "Both jobs run only when github.ref is refs/heads/main; the record job, which runs flutter pub get and flutter test, has contents: read and checks out with persist-credentials: false, and hands the goldens to the open-pr job as an artifact; open-pr holds contents: write and pull-requests: write and runs only checkout, download-artifact, cp, git and gh"
+    notes: "The token-isolation and 9-image criteria are asserted in .github/workflow-tests/test_generate_screenshots.py; the no-change PR skip is not."
 
   - id: CM-039
     title: Dependency lockfile discipline
