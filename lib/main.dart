@@ -78,6 +78,8 @@ Future<void> main() async {
           // start/stop events and the SDK's random per-install id are disclosed in
           // docs/privacy.html and SECURITY.md (#312). Update both if this changes.
           options.tracesSampleRate = 0.0;
+          // Not sufficient on its own to keep IP addresses out of Sentry: that also needs
+          // the Sentry project's "Prevent Storing of IP Addresses" setting (SECURITY.md §1, SEC-16).
           options.sendDefaultPii = false;
           options.attachScreenshot = false;
           // sentry_flutter 9+ turned ANR reporting on by default; keep it off so the

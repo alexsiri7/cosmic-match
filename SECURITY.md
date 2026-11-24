@@ -58,6 +58,15 @@ game state or screenshots are included. This matches the disclosure in
 `docs/privacy.html`. Local and debug builds with no DSN
 configured send nothing to Sentry.
 
+**Sentry IP address storage (SEC-16)**: `sendDefaultPii = false` only stops the SDK from
+asking Sentry to record the sender's address; Sentry still receives it with every HTTPS
+request. The "no IP address is stored" claim in `docs/privacy.html` therefore also
+depends on the Sentry project setting **Prevent Storing of IP Addresses** (Project
+Settings → Security & Privacy) being enabled. That setting lives in the Sentry dashboard,
+not in this repository, so no code review sees a change to it. Confirm it is enabled
+when creating or moving the Sentry project, and before changing who administers it; if
+it is ever turned off, update `docs/privacy.html` and this section.
+
 ### 1.1 Client-Side Integrity Controls (SEC-008)
 
 Six mitigations make trivial client-side manipulation harder.
@@ -538,8 +547,9 @@ Production releases ship at 100% (`status: completed`) after approval; staged ro
   version, device/OS metadata, and a random per-install identifier generated
   by the Sentry SDK); each event also carries device/app context, breadcrumbs
   and the bundled package list (see §1); `sendDefaultPii` and `attachScreenshot` are both
-  `false`, so no IP address, account or contact details, or screenshots are
-  included. Sentry retains this data for 90 days (see `docs/privacy.html`)
+  `false`, so no account or contact details or screenshots are included, and
+  the Sentry project's IP-scrubbing setting keeps the sender's IP address from
+  being stored (see §1, SEC-16). Sentry retains this data for 90 days (see `docs/privacy.html`)
 - Builds without a DSN send nothing to Sentry, but still reach the feedback
   worker, Google Fonts and Google Play as described in §1
 - In-app feedback (sent only after the user ticks the consent box) carries the
