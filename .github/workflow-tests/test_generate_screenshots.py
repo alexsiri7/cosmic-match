@@ -15,6 +15,8 @@ WORKFLOW = pathlib.Path(__file__).resolve().parents[1] / "workflows" / "generate
 MAIN_ONLY = "github.ref == 'refs/heads/main'"
 SCREENSHOTS = [f"{device}_{i}" for device in ("phone", "tablet7", "tablet10") for i in (1, 2, 3)]
 CHECKOUT = "actions/checkout@"
+# Pushes a branch with the checkout token, so its checkout persists it.
+WRITE_JOB = "open-pr"
 # The write job is pinned whole, scripts verbatim, rather than parsed: any
 # shell check short of a full parser misses forms that run other code
 # (redirection, process substitution, `NAME=value cmd`, `git -c alias.x='!cmd'`),
@@ -53,7 +55,7 @@ class GenerateScreenshots(unittest.TestCase):
         workflow = load()
         # PyYAML reads the bare `on:` key as boolean True.
         self.assertEqual(list(workflow[True]), ["workflow_dispatch"])
-        self.assertEqual(sorted(workflow["jobs"]), ["open-pr", "record"])
+        self.assertEqual(sorted(workflow["jobs"]), [WRITE_JOB, "record"])
         for job_id, job in workflow["jobs"].items():
             with self.subTest(job=job_id):
                 self.assertEqual(job["if"], MAIN_ONLY)
@@ -73,7 +75,7 @@ class GenerateScreenshots(unittest.TestCase):
         workflow = load()
         # Workflow-level env and defaults (e.g. BASH_ENV, run.shell) reach every job.
         self.assertEqual(sorted(map(str, workflow)), ["True", "jobs", "name"])
-        self.assertEqual(workflow["jobs"]["open-pr"], {
+        self.assertEqual(workflow["jobs"][WRITE_JOB], {
             "name": "Update store-listing screenshots",
             "needs": "record",
             "if": MAIN_ONLY,
