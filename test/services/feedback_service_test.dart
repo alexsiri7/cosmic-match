@@ -1799,6 +1799,29 @@ void main() {
       expect(box.length, 0);
     });
 
+    test('an expired item is deleted even when a failing item ahead of it stops the flush (#485)', () async {
+      final box = await Hive.openBox('feedback_worker_queue', encryptionCipher: _testCipher);
+      await queueItems(box, 1);
+      final now = DateTime(2026, 9, 25).add(const Duration(days: kFeedbackQueueTtlDays + 1));
+      final failing = PendingFeedback(
+        id: 'a-failing',
+        type: 'bug',
+        message: 'keeps failing',
+        screenshotB64: '',
+        appVersion: '1.0.0+1',
+        os: 'android',
+        device: 'test',
+        createdAt: now,
+      );
+      await box.put(failing.id, failing.toMap(_testKey));
+      final r = retryService(() => http.Response('', 503), now: () => now);
+
+      await r.service.flushQueue();
+
+      expect(r.posts(), 1);
+      expect(box.keys, ['a-failing']);
+    });
+
     test('an item is dropped after kFeedbackMaxAttempts retryable responses', () async {
       final box = await Hive.openBox('feedback_worker_queue', encryptionCipher: _testCipher);
       final item = PendingFeedback(
