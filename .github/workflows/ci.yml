@@ -185,7 +185,7 @@ jobs:
         # --split-debug-info + --obfuscate produce the Dart debug symbols that
         # sentry_dart_plugin uploads in the next step, enabling server-side
         # symbolication of release stack traces.
-        run: flutter build appbundle --release --build-name=$BUILD_NAME --build-number=$BUILD_NUMBER --split-debug-info=build/symbols --obfuscate --dart-define=SENTRY_DSN=$SENTRY_DSN --dart-define=FEEDBACK_WORKER_URL=$FEEDBACK_WORKER_URL --dart-define=FEEDBACK_HMAC_SECRET=$FEEDBACK_HMAC_SECRET
+        run: flutter build appbundle --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER" --split-debug-info=build/symbols --obfuscate --dart-define=SENTRY_DSN="$SENTRY_DSN" --dart-define=FEEDBACK_WORKER_URL="$FEEDBACK_WORKER_URL" --dart-define=FEEDBACK_HMAC_SECRET="$FEEDBACK_HMAC_SECRET"
 
       - name: Upload debug symbols to Sentry (AAB)
         env:
@@ -200,7 +200,7 @@ jobs:
           SENTRY_DSN:           ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.SENTRY_DSN || '' }}
           FEEDBACK_WORKER_URL:  ${{ vars.FEEDBACK_WORKER_URL || 'https://feedback.alexsiri7.workers.dev/' }}
           FEEDBACK_HMAC_SECRET: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.FEEDBACK_HMAC_SECRET || '' }}
-        run: flutter build apk --release --build-name=$BUILD_NAME --build-number=$BUILD_NUMBER --split-debug-info=build/symbols --obfuscate --dart-define=SENTRY_DSN=$SENTRY_DSN --dart-define=FEEDBACK_WORKER_URL=$FEEDBACK_WORKER_URL --dart-define=FEEDBACK_HMAC_SECRET=$FEEDBACK_HMAC_SECRET
+        run: flutter build apk --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER" --split-debug-info=build/symbols --obfuscate --dart-define=SENTRY_DSN="$SENTRY_DSN" --dart-define=FEEDBACK_WORKER_URL="$FEEDBACK_WORKER_URL" --dart-define=FEEDBACK_HMAC_SECRET="$FEEDBACK_HMAC_SECRET"
 
       - name: Upload debug symbols to Sentry (APK)
         env:
