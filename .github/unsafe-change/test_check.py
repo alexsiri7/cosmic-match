@@ -267,6 +267,7 @@ class Fails(unittest.TestCase):
             "final t = Directory.systemTemp;",
             "final cwd = Directory.current.listSync();",
             "final l = Link.fromUri(u);",
+            "final raf = await RandomAccessFile.fromRawPath(raw);",
             "import 'dart:io';",
             "import 'dart:io' show Platform;",
             "import 'dart:html';",
