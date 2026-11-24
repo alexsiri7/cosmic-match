@@ -17,8 +17,11 @@ MAIN_ONLY = "github.ref == 'refs/heads/main'"
 SCREENSHOTS = [f"{device}_{i}" for device in ("phone", "tablet7", "tablet10") for i in (1, 2, 3)]
 CHECKOUT = "actions/checkout@"
 DOWNLOAD = "actions/download-artifact@"
-# First words a write-job script line may start with: runner tools only.
-RUNNER_COMMANDS = {"for", "cp", "done", "git", "BRANCH", "gh"}
+# Commands a write-job script may run: runner tools only.
+RUNNER_COMMANDS = {"for", "do", "done", "cp", "git", "echo", "exit", "BRANCH", "date", "gh"}
+# Splits a script into the simple commands it runs: on newlines, `;`, `&`,
+# `&&`, `|`, `||`, and command substitution.
+COMMAND_BOUNDARY = re.compile(r"[\n;&|`]|\$\(")
 
 
 def load():
@@ -57,15 +60,15 @@ class GenerateScreenshots(unittest.TestCase):
         # The artifact lands outside the checkout and is copied in by name only.
         self.assertTrue(download["with"]["path"].startswith("${{ runner.temp }}"))
         for step in job["steps"]:
-            for line in step.get("run", "").splitlines():
-                line = line.strip()
-                if line and not line.startswith("--"):
-                    with self.subTest(line=line):
-                        self.assertIn(re.split(r"[\s=]", line)[0], RUNNER_COMMANDS)
+            script = step.get("run", "").replace("\\\n", " ")
+            for command in filter(None, (c.strip() for c in COMMAND_BOUNDARY.split(script))):
+                with self.subTest(command=command):
+                    self.assertIn(re.split(r"[\s=]", command)[0], RUNNER_COMMANDS)
 
     def test_all_nine_screenshots_are_copied(self):
         copy = next(s for s in load()["jobs"]["open-pr"]["steps"] if s.get("name") == "Copy goldens into the repository")
         self.assertIn(f"for name in {' '.join(SCREENSHOTS)}; do", copy["run"])
+        self.assertIn('"test/screenshot/goldens/$name.png"', copy["run"])
         self.assertIn('"store-listing/screenshots/$name.png"', copy["run"])
 
 
