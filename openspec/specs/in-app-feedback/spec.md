@@ -8,7 +8,7 @@ Players and testers can report bugs and ideas without leaving the game, with an 
 
 ### Requirement: Feedback opens with an annotatable screenshot
 
-Send feedback SHALL be reachable from the home screen and the game screen. It SHALL capture the current screen and open a sheet with a type choice (bug, feature, other), a description field and the screenshot, on which the player can draw red freehand marks. The marks SHALL be composited onto the screenshot that is sent, at the screenshot's resolution. If capture fails, the sheet SHALL still open, with a blank screenshot.
+Send feedback SHALL be reachable from the home screen and the game screen. It SHALL capture the current screen and open a sheet with a type choice (bug, feature, other), a description field and the screenshot, on which the player can draw red freehand marks. The marks SHALL be composited onto the screenshot that is sent, at the screenshot's resolution. The preview SHALL show the whole screenshot that is sent. If capture fails, the sheet SHALL still open, with a blank screenshot.
 
 #### Scenario: Marking a bug
 - GIVEN the game screen

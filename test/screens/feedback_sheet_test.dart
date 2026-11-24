@@ -711,6 +711,63 @@ void main() {
           reason: 'the pan offset must not be ignored when compositing');
     });
 
+    testWidgets(
+        'a tall screenshot is shown whole and strokes land where they were '
+        'drawn on it', (tester) async {
+      final blackPng =
+          (await tester.runAsync(() => _solidBlackPng(60, 100)))!;
+      String? sentScreenshot;
+      await openSheet(
+        tester,
+        screenshotBytes: blackPng,
+        onSubmit: ({
+          required String type,
+          required String message,
+          required String screenshotB64,
+          required bool includeDevice,
+        }) async {
+          sentScreenshot = screenshotB64;
+          return _sentResult;
+        },
+      );
+      final preview = tester.getRect(find.byType(Image));
+      // The whole 60x100 image is fitted to the preview's height and centred.
+      final scale = preview.height / 100;
+      final shownLeft = preview.left + (preview.width - 60 * scale) / 2;
+      // A short horizontal stroke near the top of the image (row 5), a part a
+      // cropping preview would hide.
+      final y = preview.top + 5 * scale;
+      final gesture = await tester.startGesture(Offset(shownLeft + 10 * scale, y));
+      for (var moved = 0.0; moved < 40 * scale; moved += 10) {
+        await gesture.moveBy(const Offset(10, 0));
+        await tester.pump();
+      }
+      await gesture.up();
+      await tester.pump();
+
+      await fillAndSubmit(tester);
+      await tester.pumpAndSettle();
+
+      final (width, height, pixels) = (await tester.runAsync(() async {
+        final codec =
+            await ui.instantiateImageCodec(base64Decode(sentScreenshot!));
+        final image = (await codec.getNextFrame()).image;
+        final bytes = await image.toByteData();
+        final size = (image.width, image.height, bytes!);
+        image.dispose();
+        return size;
+      }))!;
+      expect((width, height), (60, 100), reason: 'the full screenshot is sent');
+      bool isRedAt(int x, int row) {
+        final i = (row * 60 + x) * 4;
+        return pixels.getUint8(i) > 200 && pixels.getUint8(i + 1) < 100;
+      }
+
+      expect(isRedAt(48, 5), isTrue,
+          reason: 'the stroke lands where it was drawn on the shown image');
+      expect(isRedAt(40, 50), isFalse);
+    });
+
     Future<void> turnOff(WidgetTester tester, String label) async {
       final toggle = find.widgetWithText(SwitchListTile, label);
       await tester.ensureVisible(toggle);

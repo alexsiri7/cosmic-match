@@ -247,20 +247,23 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
     final canvas = Canvas(recorder);
     canvas.drawImage(image, Offset.zero, Paint());
 
-    // Draw annotations scaled from preview space to image space
+    // Draw annotations mapped from preview space to image space: the preview
+    // shows the whole screenshot (BoxFit.contain), centred in the preview box.
     final paint = _strokeAnnotationPaint();
-    final scaleX = image.width.toDouble() / _previewWidth;
-    final scaleY = image.height.toDouble() / _previewHeight;
+    final imageSize = Size(image.width.toDouble(), image.height.toDouble());
+    final previewBox = Offset.zero & Size(_previewWidth, _previewHeight);
+    final shown = Alignment.center.inscribe(
+      applyBoxFit(BoxFit.contain, imageSize, previewBox.size).destination,
+      previewBox,
+    );
+    final scale = imageSize.width / shown.width;
+    Offset toImage(Offset p) => (p - _imageOffset - shown.topLeft) * scale;
     for (final path in _drawPaths) {
       for (int i = 0; i < path.length - 1; i++) {
         final a = path[i];
         final b = path[i + 1];
         if (a == null || b == null) continue;
-        canvas.drawLine(
-          Offset((a.dx - _imageOffset.dx) * scaleX, (a.dy - _imageOffset.dy) * scaleY),
-          Offset((b.dx - _imageOffset.dx) * scaleX, (b.dy - _imageOffset.dy) * scaleY),
-          paint,
-        );
+        canvas.drawLine(toImage(a), toImage(b), paint);
       }
     }
 
@@ -332,7 +335,7 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
                   LayoutBuilder(
                     builder: (context, constraints) {
                       _previewWidth = constraints.maxWidth;
-                      _previewHeight = _previewWidth * 0.6;
+                      _previewHeight = _previewWidth;
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
@@ -381,7 +384,7 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
                                     offset: _imageOffset,
                                     child: Image.memory(
                                       widget.screenshotBytes,
-                                      fit: BoxFit.cover,
+                                      fit: BoxFit.contain,
                                       width: _previewWidth,
                                       height: _previewHeight,
                                     ),
