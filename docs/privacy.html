@@ -12,7 +12,7 @@
 </head>
 <body>
 <h1>Privacy Policy — Cosmic Match</h1>
-<p><em>Last updated: October 2026</em></p>
+<p><em>Last updated: November 2026</em></p>
 
 <p>Cosmic Match is a puzzle game. This policy explains what data is collected and how it is used.</p>
 
@@ -23,7 +23,13 @@
 <p>No account is required and the app does not read contacts, location, advertising identifiers or other device identifiers. The app does not collect personal data on its own; any personal data in feedback you submit is data you chose to include.</p>
 
 <h2>Crash reporting</h2>
-<p>Release builds send crash reports and app-start/stop session events to Sentry.io. These include a stack trace, app version, device model, OS version and a random per-install identifier so Sentry can count how many installs an error affects. No name, email, account, IP address or advertising ID is stored. Sentry retains this data for 90 days.</p>
+<p>Release builds send crash reports and app-start/stop session events to Sentry.io. These include a stack trace, app version, device model, OS version and a random per-install identifier so Sentry can count how many installs an error affects. Each crash report also carries:</p>
+<ul>
+  <li><strong>Device and app context</strong> — language, region and time zone, light/dark theme, accessibility settings (such as bold text or reduced motion), whether the app was in the foreground, and hardware state reported by Android such as screen size, memory, storage and battery level.</li>
+  <li><strong>Breadcrumbs</strong> — a short trail of events before the crash: app and screen lifecycle changes, system events such as connectivity or battery changes, and diagnostic messages the Flutter framework prints, including the description and stack trace of earlier non-fatal errors.</li>
+  <li><strong>Package list</strong> — the names of the open-source libraries bundled with the app.</li>
+</ul>
+<p>Game scores, progress and the app's own log messages are not sent. No name, email, account, IP address or advertising ID is stored. Sentry retains this data for 90 days.</p>
 
 <h2>Feedback (optional)</h2>
 <p>If you use the in-app feedback feature and tick the consent box, the feedback type, your description, the annotated screenshot, app version, OS and device model are sent to a Cloudflare Worker operated by the developer, which files them as an issue on the public GitHub repository <a href="https://github.com/alexsiri7/cosmic-match/issues">github.com/alexsiri7/cosmic-match</a>. Public issues can be read by anyone and indexed by search engines, and are kept until deleted. Please do not include personal information in feedback. If a submission cannot be delivered immediately (for example offline), it is held in an encrypted local queue, retried when connectivity returns, and deleted after 7 days.</p>
