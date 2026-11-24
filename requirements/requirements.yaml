@@ -276,19 +276,20 @@ requirements:
 
   - id: CM-022
     title: Feedback input validation and consent
-    statement: "While the feedback sheet is open, the system shall enable Submit only when the trimmed description is 10–500 characters, the privacy-consent checkbox is checked (stating exactly what is sent and where it goes (a public GitHub issue) and for how long), no submission is in flight, and no cooldown is active; the service layer shall independently reject messages outside those bounds."
+    statement: "While the feedback sheet is open, the system shall enable Submit only when the trimmed description is 10–500 characters, the privacy-consent checkbox is checked (stating exactly what is sent, given the player's choice to include the screenshot and device model, and where it goes (a public GitHub issue) and for how long), no submission is in flight, and no cooldown is active; the service layer shall independently reject messages outside those bounds."
     category: functional
     priority: must
     status: active
-    source: "PR #206 (consent), PR #207 (SEC-RPT-003 limits)"
+    source: "PR #206 (consent), PR #207 (SEC-RPT-003 limits), issue #486 (screenshot/device opt-out)"
     acceptance:
       - "Submit is disabled below 10 trimmed characters, without consent, or during cooldown"
       - "The TextField caps input at 500 characters and FeedbackService.submit drops messages > 500 even if the UI is bypassed"
-      - "The consent text discloses exactly what is sent (type, description, annotated screenshot, app version, OS, device model)"
+      - "The consent text discloses exactly what is sent (type, description, annotated screenshot, app version, OS, device model), omitting the screenshot or device model when the player left it out"
+      - "\"Attach screenshot\" and \"Include device model\" switches, both on by default, let the player leave out the screenshot (sent empty) and the device model (OS name sent in its place)"
 
   - id: CM-023
     title: Feedback submission to worker
-    statement: "When feedback is submitted, the system shall POST a JSON payload (repo, type, message, screenshot, appVersion/os/device context) to the configured Cloudflare Worker with a 15-second timeout, treating HTTP 201 as success; 400, 401 and 403 as permanent failures that are dropped without retry; and any other failure as retryable."
+    statement: "When feedback is submitted, the system shall POST a JSON payload (repo, type, message, screenshot, appVersion/os/device context, where device is the OS name when the player left out the device model) to the configured Cloudflare Worker with a 15-second timeout, treating HTTP 201 as success; 400, 401 and 403 as permanent failures that are dropped without retry; and any other failure as retryable."
     category: functional
     priority: must
     status: active

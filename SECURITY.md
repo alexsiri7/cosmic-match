@@ -27,7 +27,7 @@ blocked by `network_security_config.xml` (§4.2), and `FeedbackService` sends no
 | Endpoint | When | What is sent | Retention |
 |---|---|---|---|
 | Sentry (`SENTRY_DSN`) | Only in builds compiled with a `SENTRY_DSN` value (release CI on push; see below) | Crash reports and app-start/stop session events; each report carries device/app context, breadcrumbs and the bundled package-name list (see below) | 90 days at Sentry |
-| Feedback worker (`FEEDBACK_WORKER_URL`, default `https://feedback.alexsiri7.workers.dev/`; `lib/services/feedback_service.dart`) | When the user submits in-app feedback with the consent box ticked, and when connectivity returns while the offline queue holds items. Not gated on `SENTRY_DSN`: every build has a worker URL | Feedback type, description, annotated screenshot, app version, OS and device model; signed with `FEEDBACK_HMAC_SECRET` when one was compiled in (§6.3) | The Cloudflare Worker files it as a public GitHub issue on `alexsiri7/cosmic-match`, kept until deleted. Undelivered items stay in the encrypted local queue for at most 7 days (`kFeedbackQueueTtlDays`): older items are deleted unsent at launch and by every queue flush |
+| Feedback worker (`FEEDBACK_WORKER_URL`, default `https://feedback.alexsiri7.workers.dev/`; `lib/services/feedback_service.dart`) | When the user submits in-app feedback with the consent box ticked, and when connectivity returns while the offline queue holds items. Not gated on `SENTRY_DSN`: every build has a worker URL | Feedback type, description, annotated screenshot, app version, OS and device model (the player can leave out the screenshot and device model; the OS name then stands in for the device); signed with `FEEDBACK_HMAC_SECRET` when one was compiled in (§6.3) | The Cloudflare Worker files it as a public GitHub issue on `alexsiri7/cosmic-match`, kept until deleted. Undelivered items stay in the encrypted local queue for at most 7 days (`kFeedbackQueueTtlDays`): older items are deleted unsent at launch and by every queue flush |
 | Google Fonts CDN (`google_fonts`; `lib/widgets/stat_card.dart`, `lib/screens/feedback_sheet.dart`) | The first time IBM Plex Mono is rendered; the font is not bundled as an asset, and is cached on device after download | A plain font-file request (IP address and user agent); no app data | Governed by Google's privacy policy |
 | Google Play (`in_app_update`; `lib/services/in_app_update_service.dart`) | On Android, a Play Core update check after the first frame; a flexible update is downloaded by the Play Store if one is available | The request is made by Google Play services on the app's behalf; no app data | Governed by Google's privacy policy |
 
@@ -555,7 +555,8 @@ Production releases ship at 100% (`status: completed`) after approval; staged ro
   worker, Google Fonts and Google Play as described in §1
 - In-app feedback (sent only after the user ticks the consent box) carries the
   description, annotated screenshot, app version, OS and device model, and is
-  published as a public GitHub issue
+  published as a public GitHub issue; the player can leave out the screenshot
+  and device model (the OS name is then sent in place of the device model)
 - No personal information is collected beyond the pseudonymous Sentry
   per-install identifier above and anything a user chooses to include in
   feedback

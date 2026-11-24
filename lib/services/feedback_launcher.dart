@@ -30,7 +30,9 @@ Future<String> _deviceName() async {
 /// Captures a screenshot and opens the feedback bottom sheet.
 ///
 /// Shared by the home/game screen feedback button (via main.dart) and the
-/// HUD overlay's in-game feedback button.
+/// HUD overlay's in-game feedback button. When the player leaves out the
+/// device model, only the OS name is sent in its place and
+/// `device_info_plus` is not queried.
 Future<void> launchFeedback({
   required BuildContext context,
   required FeedbackService service,
@@ -67,6 +69,7 @@ Future<void> launchFeedback({
       required String type,
       required String message,
       required String screenshotB64,
+      required bool includeDevice,
     }) async {
       final packageInfo = await PackageInfo.fromPlatform();
       return service.submit(
@@ -75,7 +78,7 @@ Future<void> launchFeedback({
         screenshotB64: screenshotB64,
         appVersion: '${packageInfo.version}+${packageInfo.buildNumber}',
         os: Platform.operatingSystem,
-        device: await _deviceName(),
+        device: includeDevice ? await _deviceName() : Platform.operatingSystem,
       );
     },
   );

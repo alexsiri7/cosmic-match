@@ -232,7 +232,7 @@ coverage:
   test_paths:
   - test/screens/feedback_sheet_test.dart
   - test/services/feedback_service_test.dart
-  notes: Submit gating, 500-char cap and service bounds asserted; consent text listing sent fields is untested.
+  notes: Submit gating, 500-char cap, service bounds, consent text listing sent fields and the screenshot/device opt-out switches asserted.
 - id: CM-023
   status: partial
   code_paths:

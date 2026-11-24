@@ -34,9 +34,18 @@ Submit SHALL be enabled only when the trimmed description is 10 to 500 character
 - WHEN the sheet is shown
 - THEN Submit is disabled
 
+### Requirement: The player can leave out the screenshot and device model
+
+The sheet SHALL let the player leave out the screenshot and the device model, both included by default. A screenshot left out SHALL be sent empty and a device model left out SHALL be replaced by the OS name, and the consent text SHALL no longer name what was left out.
+
+#### Scenario: Leaving out the screenshot and device model
+- GIVEN the player turns off both the screenshot and the device model
+- WHEN feedback is submitted
+- THEN no screenshot is sent, the OS name is sent in place of the device model, and the consent text names neither
+
 ### Requirement: Feedback is sent to the worker and signed
 
-Submitting SHALL send the type, description, screenshot, app version, OS and a human-readable device model to the configured feedback worker, timing out after 15 seconds. When a signing secret is configured at build time, each request SHALL carry a timestamp and an HMAC-SHA256 signature over the timestamp and the exact body.
+Submitting SHALL send the type, description, screenshot, app version, OS and a human-readable device model to the configured feedback worker, timing out after 15 seconds. A screenshot or device model the player left out SHALL be sent as described above. When a signing secret is configured at build time, each request SHALL carry a timestamp and an HMAC-SHA256 signature over the timestamp and the exact body.
 
 #### Scenario: Signed submission
 - GIVEN a signing secret configured at build time
