@@ -272,7 +272,7 @@ requirements:
     acceptance:
       - "Feedback is reachable from the home screen, the game screen header, and the HUD overlay button"
       - "Freehand strokes drawn on the preview are composited onto the submitted screenshot, scaled from preview space to image space"
-      - "The preview shows the whole screenshot that will be sent (not cropped), and strokes are composited where they were drawn on it (issue #487)"
+      - "The preview shows the whole screenshot that will be sent (not cropped), and strokes are composited where they were drawn on it; strokes beside the image are not shown, as they are not sent (issue #487)"
       - "Screenshot capture failure does not prevent opening the sheet (kTransparentPng fallback)"
 
   - id: CM-022

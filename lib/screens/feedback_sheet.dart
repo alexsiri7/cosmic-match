@@ -83,11 +83,15 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
   // to scale annotation coordinates from preview space to image space.
   double _previewWidth = 300;
   double _previewHeight = 200;
+  // Null until the screenshot's header is read; the preview waits for it so
+  // strokes can be clipped to the image as it is shown.
+  Size? _imageSize;
 
   @override
   void initState() {
     super.initState();
     _initCooldown();
+    _loadImageSize();
   }
 
   @override
@@ -106,6 +110,32 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
       setState(() => _cooldownSeconds = secs);
       _startCooldownTimer();
     }
+  }
+
+  Future<void> _loadImageSize() async {
+    try {
+      final buffer =
+          await ui.ImmutableBuffer.fromUint8List(widget.screenshotBytes);
+      final descriptor = await ui.ImageDescriptor.encoded(buffer);
+      final size =
+          Size(descriptor.width.toDouble(), descriptor.height.toDouble());
+      descriptor.dispose();
+      buffer.dispose();
+      if (mounted) setState(() => _imageSize = size);
+    } catch (e, stack) {
+      gameLogger.w('FeedbackSheet: screenshot unreadable',
+          error: e, stackTrace: stack);
+    }
+  }
+
+  /// Where the whole screenshot sits in the unpanned preview box
+  /// (BoxFit.contain, centred).
+  Rect _shownRect(Size imageSize) {
+    final previewBox = Offset.zero & Size(_previewWidth, _previewHeight);
+    return Alignment.center.inscribe(
+      applyBoxFit(BoxFit.contain, imageSize, previewBox.size).destination,
+      previewBox,
+    );
   }
 
   void _startCooldownTimer() {
@@ -247,15 +277,10 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
     final canvas = Canvas(recorder);
     canvas.drawImage(image, Offset.zero, Paint());
 
-    // Draw annotations mapped from preview space to image space: the preview
-    // shows the whole screenshot (BoxFit.contain), centred in the preview box.
+    // Draw annotations mapped from preview space to image space.
     final paint = _strokeAnnotationPaint();
     final imageSize = Size(image.width.toDouble(), image.height.toDouble());
-    final previewBox = Offset.zero & Size(_previewWidth, _previewHeight);
-    final shown = Alignment.center.inscribe(
-      applyBoxFit(BoxFit.contain, imageSize, previewBox.size).destination,
-      previewBox,
-    );
+    final shown = _shownRect(imageSize);
     final scale = imageSize.width / shown.width;
     Offset toImage(Offset p) => (p - _imageOffset - shown.topLeft) * scale;
     for (final path in _drawPaths) {
@@ -336,6 +361,7 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
                     builder: (context, constraints) {
                       _previewWidth = constraints.maxWidth;
                       _previewHeight = _previewWidth;
+                      final imageSize = _imageSize;
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
@@ -358,39 +384,48 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
                             child: SizedBox(
                               width: _previewWidth,
                               height: _previewHeight,
-                              child: GestureDetector(
-                                onPanStart: (d) {
-                                  if (_drawMode) {
-                                    setState(() {
-                                      _drawPaths.add([d.localPosition]);
-                                    });
-                                  }
-                                },
-                                onPanUpdate: (d) {
-                                  setState(() {
-                                    if (_drawMode) {
-                                      _drawPaths.last.add(d.localPosition);
-                                    } else {
-                                      _imageOffset += d.delta;
-                                    }
-                                  });
-                                },
-                                onPanEnd: (_) {
-                                  if (_drawMode) _drawPaths.last.add(null);
-                                },
-                                child: CustomPaint(
-                                  foregroundPainter: _DrawPainter(_drawPaths),
-                                  child: Transform.translate(
-                                    offset: _imageOffset,
-                                    child: Image.memory(
-                                      widget.screenshotBytes,
-                                      fit: BoxFit.contain,
-                                      width: _previewWidth,
-                                      height: _previewHeight,
+                              child: imageSize == null
+                                  ? null
+                                  : GestureDetector(
+                                      onPanStart: (d) {
+                                        if (_drawMode) {
+                                          setState(() {
+                                            _drawPaths.add([d.localPosition]);
+                                          });
+                                        }
+                                      },
+                                      onPanUpdate: (d) {
+                                        setState(() {
+                                          if (_drawMode) {
+                                            _drawPaths.last
+                                                .add(d.localPosition);
+                                          } else {
+                                            _imageOffset += d.delta;
+                                          }
+                                        });
+                                      },
+                                      onPanEnd: (_) {
+                                        if (_drawMode) _drawPaths.last.add(null);
+                                      },
+                                      child: CustomPaint(
+                                        // Clipped to the image: strokes beside it
+                                        // fall outside the sent screenshot.
+                                        foregroundPainter: _DrawPainter(
+                                          _drawPaths,
+                                          _shownRect(imageSize)
+                                              .shift(_imageOffset),
+                                        ),
+                                        child: Transform.translate(
+                                          offset: _imageOffset,
+                                          child: Image.memory(
+                                            widget.screenshotBytes,
+                                            fit: BoxFit.contain,
+                                            width: _previewWidth,
+                                            height: _previewHeight,
+                                          ),
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ),
-                              ),
                             ),
                           ),
                         ],
@@ -673,10 +708,12 @@ Paint _strokeAnnotationPaint() => Paint()
 
 class _DrawPainter extends CustomPainter {
   final List<List<Offset?>> paths;
-  _DrawPainter(this.paths);
+  final Rect clip;
+  _DrawPainter(this.paths, this.clip);
 
   @override
   void paint(Canvas canvas, Size size) {
+    canvas.clipRect(clip);
     final paint = _strokeAnnotationPaint();
     for (final path in paths) {
       for (int i = 0; i < path.length - 1; i++) {
@@ -689,5 +726,6 @@ class _DrawPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _DrawPainter oldDelegate) => paths != oldDelegate.paths;
+  bool shouldRepaint(covariant _DrawPainter oldDelegate) => 
+      paths != oldDelegate.paths || clip != oldDelegate.clip;
 }

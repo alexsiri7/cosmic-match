@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -397,6 +398,10 @@ void main() {
 
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
+      // Let the sheet read the screenshot's size, which the preview waits for.
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
     }
 
     Future<void> fillAndSubmit(WidgetTester tester, {String? text}) async {
@@ -730,6 +735,8 @@ void main() {
           return _sentResult;
         },
       );
+      expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain,
+          reason: 'the preview must not crop the screenshot');
       final preview = tester.getRect(find.byType(Image));
       // The whole 60x100 image is fitted to the preview's height and centred.
       final scale = preview.height / 100;
@@ -766,6 +773,74 @@ void main() {
       expect(isRedAt(48, 5), isTrue,
           reason: 'the stroke lands where it was drawn on the shown image');
       expect(isRedAt(40, 50), isFalse);
+    });
+
+    testWidgets(
+        'a stroke drawn beside the shown screenshot appears neither in the '
+        'preview nor in the sent image', (tester) async {
+      final blackPng =
+          (await tester.runAsync(() => _solidBlackPng(60, 100)))!;
+      String? sentScreenshot;
+      await openSheet(
+        tester,
+        screenshotBytes: blackPng,
+        onSubmit: ({
+          required String type,
+          required String message,
+          required String screenshotB64,
+          required bool includeDevice,
+        }) async {
+          sentScreenshot = screenshotB64;
+          return _sentResult;
+        },
+      );
+      final preview = tester.getRect(find.byType(Image));
+      final shownLeft =
+          preview.left + (preview.width - 60 * preview.height / 100) / 2;
+      // A stroke in the empty band left of the tall image.
+      final band = Rect.fromLTRB(preview.left, preview.center.dy - 20,
+          shownLeft, preview.center.dy + 20);
+      final gesture =
+          await tester.startGesture(band.centerLeft + const Offset(10, 0));
+      for (var x = band.left + 10; x < band.right - 20; x += 10) {
+        await gesture.moveBy(const Offset(10, 0));
+        await tester.pump();
+      }
+      await gesture.up();
+      await tester.pump();
+
+      bool anyRed(ByteData pixels) {
+        for (var i = 0; i < pixels.lengthInBytes; i += 4) {
+          if (pixels.getUint8(i) > 200 && pixels.getUint8(i + 1) < 100) {
+            return true;
+          }
+        }
+        return false;
+      }
+
+      final layer =
+          tester.binding.renderViews.first.debugLayer! as OffsetLayer;
+      final shownBand = (await tester.runAsync(() async {
+        final image = await layer.toImage(band);
+        final bytes = await image.toByteData();
+        image.dispose();
+        return bytes!;
+      }))!;
+      expect(anyRed(shownBand), isFalse,
+          reason: 'the preview does not show a stroke the upload cannot hold');
+
+      await fillAndSubmit(tester);
+      await tester.pumpAndSettle();
+
+      final sent = (await tester.runAsync(() async {
+        final codec =
+            await ui.instantiateImageCodec(base64Decode(sentScreenshot!));
+        final image = (await codec.getNextFrame()).image;
+        final bytes = await image.toByteData();
+        image.dispose();
+        return bytes!;
+      }))!;
+      expect(anyRed(sent), isFalse);
     });
 
     Future<void> turnOff(WidgetTester tester, String label) async {

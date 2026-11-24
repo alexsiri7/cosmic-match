@@ -15,6 +15,11 @@ Send feedback SHALL be reachable from the home screen and the game screen. It SH
 - WHEN the player opens feedback and circles a tile on the screenshot
 - THEN the submitted screenshot shows the red circle in the same place
 
+#### Scenario: Marking beside the screenshot
+- GIVEN the preview shows a screenshot narrower or shorter than the preview box
+- WHEN the player draws in the empty band beside it
+- THEN the mark is shown neither in the preview nor in the submitted screenshot
+
 #### Scenario: Capture fails
 - GIVEN screenshot capture throws
 - WHEN the player opens feedback
