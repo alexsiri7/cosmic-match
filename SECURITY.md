@@ -53,8 +53,9 @@ add to every report:
 - Package list: the names of all bundled packages with a license (`reportPackages`).
 
 `beforeSend` (`dropUnactionableEvents`) only drops whole events; it does not strip any
-of the above. `sendDefaultPii` is `false` (no IP address, name, email or account), and no
-game state or screenshots are included. This matches the disclosure in
+of the above. `sendDefaultPii` is `false` (no name, email or account), and no game state or
+screenshots are included; whether the sender's IP address is stored depends on SEC-16
+below. This matches the disclosure in
 `docs/privacy.html`. Local and debug builds with no DSN
 configured send nothing to Sentry.
 
