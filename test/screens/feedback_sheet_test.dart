@@ -175,7 +175,7 @@ void main() {
                 context,
                 screenshotBytes: kTransparentPng,
                 checkCooldown: () async => 15, // 15 seconds remaining
-                onSubmit: ({required type, required message, required screenshotB64}) async => _sentResult,
+                onSubmit: ({required type, required message, required screenshotB64, required includeDevice}) async => _sentResult,
               ),
               child: const Text('open'),
             );
@@ -213,7 +213,7 @@ void main() {
                 context,
                 screenshotBytes: kTransparentPng,
                 checkCooldown: () async => 0,
-                onSubmit: ({required type, required message, required screenshotB64}) async => _sentResult,
+                onSubmit: ({required type, required message, required screenshotB64, required includeDevice}) async => _sentResult,
               ),
               child: const Text('open'),
             );
@@ -247,7 +247,7 @@ void main() {
               onPressed: () => showFeedbackSheet(
                 context,
                 screenshotBytes: kTransparentPng,
-                onSubmit: ({required type, required message, required screenshotB64}) async => _sentResult,
+                onSubmit: ({required type, required message, required screenshotB64, required includeDevice}) async => _sentResult,
               ),
               child: const Text('open'),
             );
@@ -273,7 +273,7 @@ void main() {
               onPressed: () => showFeedbackSheet(
                 context,
                 screenshotBytes: kTransparentPng,
-                onSubmit: ({required type, required message, required screenshotB64}) async => _sentResult,
+                onSubmit: ({required type, required message, required screenshotB64, required includeDevice}) async => _sentResult,
               ),
               child: const Text('open'),
             );
@@ -311,7 +311,7 @@ void main() {
               onPressed: () => showFeedbackSheet(
                 context,
                 screenshotBytes: kTransparentPng,
-                onSubmit: ({required type, required message, required screenshotB64}) async => _sentResult,
+                onSubmit: ({required type, required message, required screenshotB64, required includeDevice}) async => _sentResult,
               ),
               child: const Text('open'),
             );
@@ -340,7 +340,7 @@ void main() {
               onPressed: () => showFeedbackSheet(
                 context,
                 screenshotBytes: kTransparentPng,
-                onSubmit: ({required type, required message, required screenshotB64}) async => _sentResult,
+                onSubmit: ({required type, required message, required screenshotB64, required includeDevice}) async => _sentResult,
               ),
               child: const Text('open'),
             );
@@ -369,6 +369,7 @@ void main() {
         required String type,
         required String message,
         required String screenshotB64,
+        required bool includeDevice,
       }) onSubmit,
       Future<int> Function() checkCooldown = _noCooldown,
       Uint8List? screenshotBytes,
@@ -436,10 +437,12 @@ void main() {
       required String type,
       required String message,
       required String screenshotB64,
+      required bool includeDevice,
     }) answering(FeedbackOutcome outcome) => ({
           required String type,
           required String message,
           required String screenshotB64,
+          required bool includeDevice,
         }) async =>
             (outcome: outcome, issueNumber: null);
 
@@ -451,6 +454,7 @@ void main() {
           required String type,
           required String message,
           required String screenshotB64,
+          required bool includeDevice,
         }) async {
           throw Exception('Network error');
         },
@@ -549,6 +553,7 @@ void main() {
           required String type,
           required String message,
           required String screenshotB64,
+          required bool includeDevice,
         }) async =>
             (outcome: FeedbackOutcome.sent, issueNumber: 42),
       );
@@ -587,6 +592,7 @@ void main() {
             required String type,
             required String message,
             required String screenshotB64,
+            required bool includeDevice,
           }) {
             submitted = true;
             return pending.future;
@@ -624,6 +630,7 @@ void main() {
           required String type,
           required String message,
           required String screenshotB64,
+          required bool includeDevice,
         }) async {
           sentScreenshot = screenshotB64;
           return _sentResult;
@@ -653,6 +660,7 @@ void main() {
           required String type,
           required String message,
           required String screenshotB64,
+          required bool includeDevice,
         }) async {
           sentScreenshot = screenshotB64;
           return _sentResult;
@@ -703,6 +711,125 @@ void main() {
           reason: 'the pan offset must not be ignored when compositing');
     });
 
+    Future<void> turnOff(WidgetTester tester, String label) async {
+      final toggle = find.widgetWithText(SwitchListTile, label);
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+        'by default the screenshot is attached and the device model included',
+        (tester) async {
+      String? sentScreenshot;
+      bool? sentIncludeDevice;
+      await openSheet(
+        tester,
+        onSubmit: ({
+          required String type,
+          required String message,
+          required String screenshotB64,
+          required bool includeDevice,
+        }) async {
+          sentScreenshot = screenshotB64;
+          sentIncludeDevice = includeDevice;
+          return _sentResult;
+        },
+      );
+
+      await fillAndSubmit(tester);
+      await tester.pumpAndSettle();
+
+      expect(sentScreenshot, isNotEmpty);
+      expect(sentIncludeDevice, isTrue);
+    });
+
+    testWidgets(
+        'turning off Attach screenshot hides the preview and sends no '
+        'screenshot', (tester) async {
+      String? sentScreenshot;
+      await openSheet(
+        tester,
+        onSubmit: ({
+          required String type,
+          required String message,
+          required String screenshotB64,
+          required bool includeDevice,
+        }) async {
+          sentScreenshot = screenshotB64;
+          return _sentResult;
+        },
+      );
+
+      await turnOff(tester, 'Attach screenshot');
+      expect(find.byType(Image), findsNothing);
+
+      await fillAndSubmit(tester);
+      await tester.pumpAndSettle();
+
+      expect(sentScreenshot, isEmpty);
+      expect(find.text('Feedback sent.'), findsOneWidget);
+    });
+
+    testWidgets('turning off Include device model leaves the device out',
+        (tester) async {
+      bool? sentIncludeDevice;
+      await openSheet(
+        tester,
+        onSubmit: ({
+          required String type,
+          required String message,
+          required String screenshotB64,
+          required bool includeDevice,
+        }) async {
+          sentIncludeDevice = includeDevice;
+          return _sentResult;
+        },
+      );
+
+      await turnOff(tester, 'Include device model');
+      await fillAndSubmit(tester);
+      await tester.pumpAndSettle();
+
+      expect(sentIncludeDevice, isFalse);
+    });
+
+    testWidgets('consent text lists only what will be sent', (tester) async {
+      await openSheet(tester, onSubmit: _noSubmit);
+
+      expect(
+        find.textContaining(
+            'Your feedback type, description, annotated screenshot, app '
+            'version, OS, and device model will be sent'),
+        findsOneWidget,
+      );
+
+      await turnOff(tester, 'Attach screenshot');
+      await turnOff(tester, 'Include device model');
+
+      expect(find.textContaining('annotated screenshot'), findsNothing);
+      expect(find.textContaining('device model will be sent'), findsNothing);
+      expect(
+        find.textContaining(
+            'Your feedback type, description, app version, and OS will be sent'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('each switch is announced with its label', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await openSheet(tester, onSubmit: _noSubmit);
+
+      for (final label in ['Attach screenshot', 'Include device model']) {
+        expect(
+          tester.getSemantics(find.widgetWithText(SwitchListTile, label)),
+          isSemantics(label: label, hasToggledState: true, isToggled: true),
+        );
+      }
+      semantics.dispose();
+    });
+
     testWidgets('shows privacy policy URL', (tester) async {
       await openSheet(tester, onSubmit: _noSubmit);
 
@@ -744,6 +871,7 @@ Future<FeedbackResult> _noSubmit({
   required String type,
   required String message,
   required String screenshotB64,
+  required bool includeDevice,
 }) async =>
     _sentResult;
 

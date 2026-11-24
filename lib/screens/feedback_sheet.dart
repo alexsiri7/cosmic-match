@@ -12,7 +12,9 @@ import '../game/theme/cosmic_theme.dart';
 import '../models/feedback_result.dart';
 
 /// Shows the feedback bottom sheet. When the user taps Submit, [onSubmit] is
-/// called with the selected type, description, and annotated screenshot.
+/// called with the selected type, description, annotated screenshot, and
+/// whether the player chose to include their device model. The player can
+/// also leave out the screenshot, in which case `screenshotB64` is empty.
 /// When the report was sent or queued for later, the sheet is dismissed and a
 /// SnackBar says which (with an action to copy the issue link when the filed
 /// issue's number is known). When it was rate-limited, not sent, or the
@@ -27,6 +29,7 @@ Future<void> showFeedbackSheet(
     required String type,
     required String message,
     required String screenshotB64,
+    required bool includeDevice,
   }) onSubmit,
   Future<int> Function()? checkCooldown,
 }) {
@@ -48,6 +51,7 @@ class _FeedbackSheet extends StatefulWidget {
     required String type,
     required String message,
     required String screenshotB64,
+    required bool includeDevice,
   }) onSubmit;
   final Future<int> Function()? checkCooldown;
 
@@ -70,6 +74,8 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
   Timer? _cooldownTimer;
   bool _drawMode = true;
   bool _privacyAccepted = false;
+  bool _includeScreenshot = true;
+  bool _includeDevice = true;
   bool _policyLinkCopied = false;
   String? _submitError;
   Offset _imageOffset = Offset.zero;
@@ -135,16 +141,19 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
     final messenger = ScaffoldMessenger.of(context);
 
     try {
-      final annotatedB64 = await _renderAnnotatedScreenshot();
+      final annotatedB64 =
+          _includeScreenshot ? await _renderAnnotatedScreenshot() : '';
       if (!mounted) return;
       final result = await widget.onSubmit(
         type: _selectedType,
         message: _descController.text.trim(),
         screenshotB64: annotatedB64,
+        includeDevice: _includeDevice,
       );
-      String withScreenshotNote(String text) => annotatedB64.isEmpty
-          ? "$text The screenshot couldn't be attached."
-          : text;
+      String withScreenshotNote(String text) =>
+          _includeScreenshot && annotatedB64.isEmpty
+              ? "$text The screenshot couldn't be attached."
+              : text;
       switch (result.outcome) {
         case FeedbackOutcome.sent:
           if (mounted) Navigator.pop(context);
@@ -214,6 +223,19 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
         ),
       ),
     );
+  }
+
+  String get _sentFieldsText {
+    final fields = [
+      'feedback type',
+      'description',
+      if (_includeScreenshot) 'annotated screenshot',
+      'app version',
+      'OS',
+      if (_includeDevice) 'device model',
+    ];
+    return '${fields.sublist(0, fields.length - 1).join(', ')}, '
+        'and ${fields.last}';
   }
 
   Future<String> _renderAnnotatedScreenshot() async {
@@ -305,73 +327,75 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                // Screenshot preview with draw overlay
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    _previewWidth = constraints.maxWidth;
-                    _previewHeight = _previewWidth * 0.6;
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        IconButton(
-                          icon: Icon(
-                            _drawMode ? Icons.edit : Icons.pan_tool,
-                            color: _drawMode
-                                ? kCosmicAccent
-                                : Colors.white.withValues(alpha: 0.6),
-                            size: 18,
+                if (_includeScreenshot) ...[
+                  // Screenshot preview with draw overlay
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      _previewWidth = constraints.maxWidth;
+                      _previewHeight = _previewWidth * 0.6;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          IconButton(
+                            icon: Icon(
+                              _drawMode ? Icons.edit : Icons.pan_tool,
+                              color: _drawMode
+                                  ? kCosmicAccent
+                                  : Colors.white.withValues(alpha: 0.6),
+                              size: 18,
+                            ),
+                            tooltip: _drawMode ? 'Switch to pan mode' : 'Switch to draw mode',
+                            onPressed: () => setState(() => _drawMode = !_drawMode),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
                           ),
-                          tooltip: _drawMode ? 'Switch to pan mode' : 'Switch to draw mode',
-                          onPressed: () => setState(() => _drawMode = !_drawMode),
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(),
-                        ),
-                        const SizedBox(height: 4),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: SizedBox(
-                            width: _previewWidth,
-                            height: _previewHeight,
-                            child: GestureDetector(
-                              onPanStart: (d) {
-                                if (_drawMode) {
-                                  setState(() {
-                                    _drawPaths.add([d.localPosition]);
-                                  });
-                                }
-                              },
-                              onPanUpdate: (d) {
-                                setState(() {
+                          const SizedBox(height: 4),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: SizedBox(
+                              width: _previewWidth,
+                              height: _previewHeight,
+                              child: GestureDetector(
+                                onPanStart: (d) {
                                   if (_drawMode) {
-                                    _drawPaths.last.add(d.localPosition);
-                                  } else {
-                                    _imageOffset += d.delta;
+                                    setState(() {
+                                      _drawPaths.add([d.localPosition]);
+                                    });
                                   }
-                                });
-                              },
-                              onPanEnd: (_) {
-                                if (_drawMode) _drawPaths.last.add(null);
-                              },
-                              child: CustomPaint(
-                                foregroundPainter: _DrawPainter(_drawPaths),
-                                child: Transform.translate(
-                                  offset: _imageOffset,
-                                  child: Image.memory(
-                                    widget.screenshotBytes,
-                                    fit: BoxFit.cover,
-                                    width: _previewWidth,
-                                    height: _previewHeight,
+                                },
+                                onPanUpdate: (d) {
+                                  setState(() {
+                                    if (_drawMode) {
+                                      _drawPaths.last.add(d.localPosition);
+                                    } else {
+                                      _imageOffset += d.delta;
+                                    }
+                                  });
+                                },
+                                onPanEnd: (_) {
+                                  if (_drawMode) _drawPaths.last.add(null);
+                                },
+                                child: CustomPaint(
+                                  foregroundPainter: _DrawPainter(_drawPaths),
+                                  child: Transform.translate(
+                                    offset: _imageOffset,
+                                    child: Image.memory(
+                                      widget.screenshotBytes,
+                                      fit: BoxFit.cover,
+                                      width: _previewWidth,
+                                      height: _previewHeight,
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 16),
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 // Type picker
                 Row(
                   children: [
@@ -419,6 +443,21 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
                   onChanged: (_) => setState(() {}),
                 ),
                 const SizedBox(height: 20),
+                _IncludeSwitch(
+                  label: 'Attach screenshot',
+                  value: _includeScreenshot,
+                  onChanged: _submitting
+                      ? null
+                      : (value) => setState(() => _includeScreenshot = value),
+                ),
+                _IncludeSwitch(
+                  label: 'Include device model',
+                  value: _includeDevice,
+                  onChanged: _submitting
+                      ? null
+                      : (value) => setState(() => _includeDevice = value),
+                ),
+                const SizedBox(height: 8),
                 // Privacy consent
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -436,8 +475,7 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
                         child: Padding(
                           padding: const EdgeInsets.only(top: 12),
                           child: Text(
-                            'Your feedback type, description, annotated screenshot, '
-                            'app version, OS, and device model will be sent to our '
+                            'Your $_sentFieldsText will be sent to our '
                             'server and filed as an issue on the public GitHub '
                             'repository github.com/$kFeedbackIssuesRepo, where it '
                             'stays until deleted. Do not include personal information. '
@@ -545,6 +583,36 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _IncludeSwitch extends StatelessWidget {
+  final String label;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  const _IncludeSwitch({
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SwitchListTile(
+      title: Text(
+        label,
+        style: GoogleFonts.ibmPlexMono(
+          fontSize: 12,
+          color: Colors.white.withValues(alpha: 0.7),
+        ),
+      ),
+      value: value,
+      activeThumbColor: kCosmicAccent,
+      onChanged: onChanged,
+      contentPadding: EdgeInsets.zero,
+      dense: true,
     );
   }
 }
