@@ -37,6 +37,7 @@ Future<void> launchFeedback({
   required BuildContext context,
   required FeedbackService service,
   required GlobalKey screenshotKey,
+  @visibleForTesting Future<String> Function() deviceName = _deviceName,
 }) async {
   // Capture screenshot from RepaintBoundary
   Uint8List? screenshotBytes;
@@ -78,7 +79,7 @@ Future<void> launchFeedback({
         screenshotB64: screenshotB64,
         appVersion: '${packageInfo.version}+${packageInfo.buildNumber}',
         os: Platform.operatingSystem,
-        device: includeDevice ? await _deviceName() : Platform.operatingSystem,
+        device: includeDevice ? await deviceName() : Platform.operatingSystem,
       );
     },
   );

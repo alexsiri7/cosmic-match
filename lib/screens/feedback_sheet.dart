@@ -600,23 +600,19 @@ class _IncludeSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            label,
-            style: GoogleFonts.ibmPlexMono(
-              fontSize: 12,
-              color: Colors.white.withValues(alpha: 0.7),
-            ),
-          ),
+    return SwitchListTile(
+      title: Text(
+        label,
+        style: GoogleFonts.ibmPlexMono(
+          fontSize: 12,
+          color: Colors.white.withValues(alpha: 0.7),
         ),
-        Switch(
-          value: value,
-          activeThumbColor: kCosmicAccent,
-          onChanged: onChanged,
-        ),
-      ],
+      ),
+      value: value,
+      activeThumbColor: kCosmicAccent,
+      onChanged: onChanged,
+      contentPadding: EdgeInsets.zero,
+      dense: true,
     );
   }
 }

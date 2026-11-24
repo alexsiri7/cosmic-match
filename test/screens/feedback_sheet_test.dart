@@ -712,10 +712,7 @@ void main() {
     });
 
     Future<void> turnOff(WidgetTester tester, String label) async {
-      final toggle = find.descendant(
-        of: find.widgetWithText(Row, label),
-        matching: find.byType(Switch),
-      );
+      final toggle = find.widgetWithText(SwitchListTile, label);
       await tester.ensureVisible(toggle);
       await tester.pumpAndSettle();
       await tester.tap(toggle);
@@ -818,6 +815,19 @@ void main() {
             'Your feedback type, description, app version, and OS will be sent'),
         findsOneWidget,
       );
+    });
+
+    testWidgets('each switch is announced with its label', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await openSheet(tester, onSubmit: _noSubmit);
+
+      for (final label in ['Attach screenshot', 'Include device model']) {
+        expect(
+          tester.getSemantics(find.widgetWithText(SwitchListTile, label)),
+          isSemantics(label: label, hasToggledState: true, isToggled: true),
+        );
+      }
+      semantics.dispose();
     });
 
     testWidgets('shows privacy policy URL', (tester) async {
