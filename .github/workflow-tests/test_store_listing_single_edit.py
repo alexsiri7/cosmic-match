@@ -111,13 +111,17 @@ class StoreListingSingleEdit(unittest.TestCase):
                 uploaded = [kwargs["media_body"] for _, kwargs in uploads if kwargs["imageType"] == img_type]
                 self.assertEqual(uploaded, [(SCREENSHOTS / f).read_bytes() for f in files])
 
-    def test_workflow_is_dispatch_only_in_play_internal(self):
+    def test_workflow_is_main_dispatch_only_in_play_internal(self):
         workflow = yaml.safe_load((REPO / ".github/workflows/setup-store-listing.yml").read_text())
         # PyYAML reads the bare `on:` key as boolean True.
         self.assertEqual(list(workflow[True]), ["workflow_dispatch"])
         job = workflow["jobs"]["upload-listing"]
         self.assertEqual(job["environment"], "play-internal")
+        # A dispatch can target any branch; play-internal's branch rule is a
+        # repository setting, so the job must gate on main itself (SEC-03, #471).
+        self.assertEqual(job["if"], "github.ref == 'refs/heads/main'")
         self.assertEqual(job["permissions"], {"contents": "read"})
+        self.assertIs(job["steps"][0]["with"]["persist-credentials"], False)
         self.assertEqual(job["steps"][-1]["run"], "python3 store-listing/upload_listing.py")
 
     def test_failed_run_never_commits(self):

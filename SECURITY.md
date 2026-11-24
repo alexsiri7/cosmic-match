@@ -472,6 +472,14 @@ the publish jobs as same-run artifacts.
 secret has no environment, if `release` gains one, or if `contents: write` moves out of
 `publish-production`.
 
+`setup-store-listing.yml` is `workflow_dispatch`-only, and a dispatch can target any branch, so
+`upload-listing` also carries `if: github.ref == 'refs/heads/main'` and checks out with
+`persist-credentials: false` rather than relying on the `play-internal` branch rule alone (SEC-03,
+#471); `.github/workflow-tests/test_store_listing_single_edit.py` asserts both. The job-level guard
+stops a dispatch of `main`'s workflow against another branch; it cannot stop a workflow file edited
+on that branch, which only the environment's branch rule (step 2 below) and the removal of the
+repository-level secret (step 5) close.
+
 GitHub creates a referenced environment unprotected and falls back to the repository secret, so the
 gate is only active once a maintainer completes this one-time setup, in order:
 
