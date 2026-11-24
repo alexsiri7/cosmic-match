@@ -27,6 +27,8 @@ dart run build_runner build --delete-conflicting-outputs
 # Dependency changes — always recommit pubspec.lock after running pub get/upgrade
 # (see SECURITY.md §11.1 for full lockfile policy)
 flutter pub get
+# Gradle/Android-plugin/Flutter bumps — also regenerate android/gradle/verification-metadata.xml
+# (see SECURITY.md §11.1 for the command)
 ```
 
 ## Project Layout

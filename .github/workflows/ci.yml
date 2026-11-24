@@ -168,6 +168,9 @@ jobs:
             exit 1
           fi
 
+      # Gradle verifies every resolved dependency against
+      # android/gradle/verification-metadata.xml in strict mode (SEC-12, #480); a
+      # mismatch fails this step. Regenerate per SECURITY.md §11.1 after dependency bumps.
       - name: Build release AAB
         env:
           SENTRY_DSN:           ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.SENTRY_DSN || '' }}
