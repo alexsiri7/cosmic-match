@@ -258,9 +258,33 @@ class Fails(unittest.TestCase):
             "final e = File('/proc/self/environ').readAsBytesSync();",
             "final ks = Directory('android').listSync();",
             "final p = 'android/cosmic-match-release.jks';",
+            "final ws = await WebSocket.connect('wss://x');",
+            "final ch = WebSocketChannel.connect(Uri.parse('wss://x'));",
+            "import 'package:web_socket_channel/web_socket_channel.dart';",
+            "final srv = await HttpServer.bind('0.0.0.0', 8080);",
+            "final s = File.fromUri(Uri.file('android/key.store')).readAsStringSync();",
+            "final b = File.fromRawPath(raw).readAsBytesSync();",
+            "final t = Directory.systemTemp;",
+            "final cwd = Directory.current.listSync();",
+            "final l = Link.fromUri(u);",
+            "final raf = await RandomAccessFile.fromRawPath(raw);",
+            "import 'dart:io';",
+            "import 'dart:io' show Platform;",
+            "import 'dart:html';",
         ]:
             self.assertFlags([f("test/game/innocent_test.dart", patch=added(line))],
                              needle="adds process/env")
+
+    def test_dart_lookalikes_pass(self):
+        self.assertEqual(ev([f("lib/game/x.dart", "modified", added(
+            "import 'dart:math';",
+            "import 'dart:async';",
+            "final name = profileFile.path;",
+            "class TileFileName {}",
+            "final webSocketUrl = 'wss://x';",
+            "final link = DeepLinkTarget.home;",
+            "// see the File menu",
+        ))]), [])
 
 
 class Screened(unittest.TestCase):
