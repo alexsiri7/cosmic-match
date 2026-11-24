@@ -414,13 +414,13 @@ requirements:
 
   - id: CM-033
     title: Release logging silence
-    statement: "While running a release build, the system shall silence the Flutter framework's debugPrint output; game-level logging goes through the single project-wide gameLogger instance."
+    statement: "While running a release build, the system shall silence the Flutter framework's debugPrint console output; game-level logging goes through the single project-wide gameLogger instance. When crash reporting is on, the Sentry SDK records debugPrint calls as breadcrumbs instead (disclosed in SECURITY.md §1)."
     category: non-functional
     priority: should
     status: active
     source: back-ported
     acceptance:
-      - "debugPrint is replaced with a no-op when kReleaseMode is true"
+      - "debugPrint is replaced with a no-op when kReleaseMode is true, so nothing reaches the console"
       - "Feedback logging records attempt metadata (type) but never message content or screenshots"
 
   # ── Constraints: platform, build, CI ──────────────────────────────────────

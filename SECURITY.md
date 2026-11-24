@@ -536,7 +536,8 @@ Production releases ship at 100% (`status: completed`) after approval; staged ro
 - Release builds with a `SENTRY_DSN` value send pseudonymous crash reports
   and app-start/stop session events to Sentry over HTTPS (stack traces, app
   version, device/OS metadata, and a random per-install identifier generated
-  by the Sentry SDK); `sendDefaultPii` and `attachScreenshot` are both
+  by the Sentry SDK); each event also carries device/app context, breadcrumbs
+  and the bundled package list (see §1); `sendDefaultPii` and `attachScreenshot` are both
   `false`, so no IP address, account or contact details, or screenshots are
   included. Sentry retains this data for 90 days (see `docs/privacy.html`)
 - Builds without a DSN send nothing to Sentry, but still reach the feedback
