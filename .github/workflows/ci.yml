@@ -109,17 +109,18 @@ jobs:
           echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
           echo "build_name=$BUILD_NAME" >> "$GITHUB_OUTPUT"
 
-      # Resolve signing keystore. push / workflow_dispatch runs use the real
-      # release keystore from secrets; pull_request runs always use a CI
-      # throwaway so PR-controlled build code never sees release secrets
-      # (SEC-01). The release build path is still exercised on every PR.
+      # Resolve signing keystore. Only pushes to main or a v* tag use the real
+      # release keystore from secrets; pull_request and workflow_dispatch runs
+      # (a dispatch can target any branch) always use a CI throwaway so
+      # unreviewed build code never sees release secrets (SEC-01, SEC-02). The
+      # release build path is still exercised on every run.
       - name: Resolve signing keystore
         id: keystore
         env:
-          KEYSTORE_B64:   ${{ github.event_name != 'pull_request' && secrets.KEYSTORE_BASE64 || '' }}
-          STORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.KEYSTORE_STORE_PASSWORD || '' }}
-          KEY_PASSWORD:   ${{ github.event_name != 'pull_request' && secrets.KEYSTORE_KEY_PASSWORD || '' }}
-          KEY_ALIAS:      ${{ github.event_name != 'pull_request' && secrets.KEYSTORE_KEY_ALIAS || '' }}
+          KEYSTORE_B64:   ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.KEYSTORE_BASE64 || '' }}
+          STORE_PASSWORD: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.KEYSTORE_STORE_PASSWORD || '' }}
+          KEY_PASSWORD:   ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.KEYSTORE_KEY_PASSWORD || '' }}
+          KEY_ALIAS:      ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.KEYSTORE_KEY_ALIAS || '' }}
         run: |
           set -u
           KS=android/cosmic-match-release.jks
@@ -135,7 +136,7 @@ jobs:
               rm -f "$KS"
             fi
           else
-            echo "::notice ::No release keystore for this event (pull_request, or secret missing) — generating CI throwaway keystore"
+            echo "::notice ::No release keystore for this event (not a main/v* tag push, or secret missing) — generating CI throwaway keystore"
           fi
 
           if [ "$USED_REAL" = "no" ]; then
@@ -169,18 +170,18 @@ jobs:
 
       - name: Build release AAB
         env:
-          SENTRY_DSN:           ${{ github.event_name != 'pull_request' && secrets.SENTRY_DSN || '' }}
+          SENTRY_DSN:           ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.SENTRY_DSN || '' }}
           FEEDBACK_WORKER_URL:  ${{ vars.FEEDBACK_WORKER_URL || 'https://feedback.alexsiri7.workers.dev/' }}
-          FEEDBACK_HMAC_SECRET: ${{ github.event_name != 'pull_request' && secrets.FEEDBACK_HMAC_SECRET || '' }}
+          FEEDBACK_HMAC_SECRET: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.FEEDBACK_HMAC_SECRET || '' }}
           # Read by the Sentry Android Gradle Plugin (android/app/build.gradle.kts);
           # org/project are configured in the gradle `sentry { }` block, which the
           # plugin prefers over env vars, so they are not duplicated here.
-          # Empty token (pull_request runs, where release secrets are withheld)
-          # disables the upload but the build still succeeds. When the token IS
-          # set, the plugin uploads mapping.txt as part of the Gradle build graph —
-          # Sentry API availability is therefore a hard release-build dependency on
-          # main and tag pushes (a Sentry outage blocks the AAB build).
-          SENTRY_AUTH_TOKEN:    ${{ github.event_name != 'pull_request' && secrets.SENTRY_AUTH_TOKEN || '' }}
+          # Empty token (every run but a main/v* tag push, where release secrets
+          # are withheld) disables the upload but the build still succeeds. When
+          # the token IS set, the plugin uploads mapping.txt as part of the Gradle
+          # build graph — Sentry API availability is therefore a hard release-build
+          # dependency on main and tag pushes (a Sentry outage blocks the AAB build).
+          SENTRY_AUTH_TOKEN:    ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.SENTRY_AUTH_TOKEN || '' }}
         # --split-debug-info + --obfuscate produce the Dart debug symbols that
         # sentry_dart_plugin uploads in the next step, enabling server-side
         # symbolication of release stack traces.
@@ -188,22 +189,22 @@ jobs:
 
       - name: Upload debug symbols to Sentry (AAB)
         env:
-          SENTRY_AUTH_TOKEN: ${{ github.event_name != 'pull_request' && secrets.SENTRY_AUTH_TOKEN || '' }}
-        # Gate on SENTRY_AUTH_TOKEN so pull_request runs (no release secrets)
+          SENTRY_AUTH_TOKEN: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.SENTRY_AUTH_TOKEN || '' }}
+        # Gate on SENTRY_AUTH_TOKEN so runs without release secrets
         # don't fail this step.
         if: env.SENTRY_AUTH_TOKEN != ''
         run: flutter pub run sentry_dart_plugin
 
       - name: Build release APK
         env:
-          SENTRY_DSN:           ${{ github.event_name != 'pull_request' && secrets.SENTRY_DSN || '' }}
+          SENTRY_DSN:           ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.SENTRY_DSN || '' }}
           FEEDBACK_WORKER_URL:  ${{ vars.FEEDBACK_WORKER_URL || 'https://feedback.alexsiri7.workers.dev/' }}
-          FEEDBACK_HMAC_SECRET: ${{ github.event_name != 'pull_request' && secrets.FEEDBACK_HMAC_SECRET || '' }}
+          FEEDBACK_HMAC_SECRET: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.FEEDBACK_HMAC_SECRET || '' }}
         run: flutter build apk --release --build-name=$BUILD_NAME --build-number=$BUILD_NUMBER --split-debug-info=build/symbols --obfuscate --dart-define=SENTRY_DSN=$SENTRY_DSN --dart-define=FEEDBACK_WORKER_URL=$FEEDBACK_WORKER_URL --dart-define=FEEDBACK_HMAC_SECRET=$FEEDBACK_HMAC_SECRET
 
       - name: Upload debug symbols to Sentry (APK)
         env:
-          SENTRY_AUTH_TOKEN: ${{ github.event_name != 'pull_request' && secrets.SENTRY_AUTH_TOKEN || '' }}
+          SENTRY_AUTH_TOKEN: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && secrets.SENTRY_AUTH_TOKEN || '' }}
         if: env.SENTRY_AUTH_TOKEN != ''
         run: flutter pub run sentry_dart_plugin
 

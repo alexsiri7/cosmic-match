@@ -10,6 +10,7 @@ secret is environment-scoped and production waits for a reviewer (SEC-07,
 #310). The `release` job, which runs on every PR, must never take one.
 """
 import pathlib
+import re
 import unittest
 
 import yaml
@@ -20,6 +21,7 @@ PLAY_SECRET_WORKFLOWS = sorted(WORKFLOWS.glob("*.yml"))
 PUSH_ONLY = "github.event_name == 'push'"
 MAIN_ONLY = "github.ref == 'refs/heads/main'"
 V_TAGS_ONLY = "startsWith(github.ref, 'refs/tags/v')"
+RELEASE_PUSH_ONLY = f"{PUSH_ONLY} && ({MAIN_ONLY} || {V_TAGS_ONLY})"
 
 
 def top_level_conjuncts(expr):
@@ -35,6 +37,18 @@ def top_level_conjuncts(expr):
             start = i + 2
     parts.append(expr[start:])
     return [p.strip() for p in parts]
+
+
+def strings(node):
+    """Every string value nested anywhere under a parsed YAML node."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for value in node.values():
+            yield from strings(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from strings(value)
 
 
 def ci_jobs():
@@ -115,6 +129,16 @@ class ReleaseGate(unittest.TestCase):
         self.assertEqual(
             release["files"].split(), ["dist/app-release.aab", "dist/app-release.apk"]
         )
+
+    def test_release_job_secrets_require_a_release_push(self):
+        # A dispatch can target any branch, so `!= 'pull_request'` would hand
+        # that branch's build code the real secrets (SEC-02, #470).
+        gated = r"^\$\{\{ " + re.escape(RELEASE_PUSH_ONLY) + r" && secrets\.\w+ \|\| '' \}\}$"
+        secrets = [v for v in strings(ci_jobs()["release"]) if "secrets." in v]
+        self.assertTrue(secrets)
+        for value in secrets:
+            with self.subTest(value=value):
+                self.assertRegex(value.strip(), gated)
 
     def test_release_job_has_no_environment(self):
         self.assertNotIn("environment", ci_jobs()["release"])
