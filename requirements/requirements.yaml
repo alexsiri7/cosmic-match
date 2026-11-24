@@ -700,13 +700,13 @@ requirements:
 
   - id: CM-055
     title: Store listing upload
-    statement: "When the store-listing workflow is dispatched, the system shall replace the en-US Play listing text, phone/7-inch/10-inch screenshots, feature graphic and icon from the store-listing directory in a single committed Play edit."
+    statement: "When the store-listing workflow is dispatched on main, the system shall replace the en-US Play listing text, phone/7-inch/10-inch screenshots, feature graphic and icon from the store-listing directory in a single committed Play edit."
     category: constraint
     priority: may
     status: active
     source: "Issue #385 (requirements-gap orphan), SECURITY.md §8.7 (SEC-07)"
     acceptance:
-      - ".github/workflows/setup-store-listing.yml runs only on workflow_dispatch, in the play-internal environment with contents: read, installs store-listing/requirements.txt with --require-hashes, and runs store-listing/upload_listing.py"
+      - ".github/workflows/setup-store-listing.yml runs only on workflow_dispatch, and its upload-listing job runs only when github.ref is refs/heads/main, in the play-internal environment with contents: read; its checkout sets persist-credentials: false; it installs store-listing/requirements.txt with --require-hashes and runs store-listing/upload_listing.py"
       - "upload_listing.py opens exactly one edit for net.interstellarai.cosmicmatch, applies every listing and image change to that edit, and commits it exactly once, after all uploads"
       - "The en-US title, shortDescription and fullDescription are set from store-listing/en-US/title.txt, short_description.txt and full_description.txt"
       - "phoneScreenshots, sevenInchScreenshots, tenInchScreenshots, featureGraphic and icon are each cleared before any upload, then replaced by phone_1-3, tablet7_1-3, tablet10_1-3, feature_graphic.png and icon.png from store-listing/screenshots"

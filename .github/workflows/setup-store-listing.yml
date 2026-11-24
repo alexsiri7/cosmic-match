@@ -8,6 +8,10 @@ jobs:
     name: Upload listing text & screenshots to Play
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # A dispatch can target any branch, and play-internal's branch rule is a
+    # repository setting the workflow cannot assert, so only main may run the
+    # upload with the Play secret (SEC-03, #471).
+    if: github.ref == 'refs/heads/main'
     # Scopes PLAY_SERVICE_ACCOUNT_JSON to an environment (SEC-07, SECURITY.md §8.7).
     environment: play-internal
     permissions:
@@ -15,6 +19,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install dependencies
         run: pip install --require-hashes -r store-listing/requirements.txt --quiet
