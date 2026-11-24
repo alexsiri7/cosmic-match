@@ -58,10 +58,22 @@ android {
             ndk {
                 debugSymbolLevel = "SYMBOL_TABLE"
             }
-            signingConfig = if (keyPropertiesFile.exists())
-                signingConfigs.getByName("release")
-            else
-                signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+}
+
+// A release build without android/key.properties must fail rather than ship
+// debug-signed (SEC-13, #481). The check runs when a release variant executes,
+// not at configuration time, so debug builds still work without a keystore.
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    val requiredKeyProperties = keyPropertiesFile
+    doFirst {
+        if (!requiredKeyProperties.exists()) {
+            throw GradleException(
+                "Release build requires android/key.properties — copy " +
+                    "android/key.properties.example and fill in your keystore details."
+            )
         }
     }
 }

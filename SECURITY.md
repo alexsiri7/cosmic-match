@@ -330,7 +330,8 @@ Future<void> main() async {
 
 Release signing is implemented via `android/app/build.gradle.kts`. When
 `android/key.properties` is present, the release build uses the configured keystore.
-When absent (local dev without a keystore), the release build falls back to debug signing.
+When absent, the release build fails at its `preReleaseBuild` task instead of falling back
+to debug signing (SEC-13, #481); debug builds do not need the file.
 
 See `android/key.properties.example` for the required file format, and §8.2 for keystore
 generation instructions.
@@ -375,8 +376,8 @@ if (keyPropertiesFile.exists()) {
 android {
     signingConfigs {
         create("release") {
-            // Properties only set when key.properties exists.
-            // buildTypes.release falls back to debug signing when this block is empty.
+            // Properties only set when key.properties exists; the preReleaseBuild
+            // check below fails any release build when it is absent.
             if (keyPropertiesFile.exists()) {
                 keyAlias = keyProperties.getProperty("keyAlias")
                     ?: error("keyAlias missing from android/key.properties — see key.properties.example")
@@ -391,10 +392,19 @@ android {
     }
     buildTypes {
         release {
-            signingConfig = if (keyPropertiesFile.exists())
-                signingConfigs.getByName("release")
-            else
-                signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    val requiredKeyProperties = keyPropertiesFile
+    doFirst {
+        if (!requiredKeyProperties.exists()) {
+            throw GradleException(
+                "Release build requires android/key.properties — copy " +
+                    "android/key.properties.example and fill in your keystore details."
+            )
         }
     }
 }
