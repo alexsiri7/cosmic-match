@@ -1086,7 +1086,7 @@ void main() {
         appVersion: '1.0.0+1',
         os: 'android',
         device: 'test',
-        createdAt: DateTime(2025, 6, 1),
+        createdAt: DateTime.now(),
       );
       await box.put(item.id, item.toMap(_testKey));
 
@@ -1117,7 +1117,7 @@ void main() {
         appVersion: '1.0.0+1',
         os: 'android',
         device: 'test',
-        createdAt: DateTime(2025, 6, 1),
+        createdAt: DateTime.now(),
       );
       await box.put(item.id, item.toMap(_testKey));
       expect(box.length, 1);
@@ -1144,7 +1144,7 @@ void main() {
         appVersion: '1.0.0+1',
         os: 'android',
         device: 'test',
-        createdAt: DateTime(2025, 6, 1),
+        createdAt: DateTime.now(),
       );
       await box.put(item.id, item.toMap(_testKey));
 
@@ -1170,7 +1170,7 @@ void main() {
         appVersion: '1.0.0+1',
         os: 'android',
         device: 'test',
-        createdAt: DateTime(2025, 6, 1),
+        createdAt: DateTime.now(),
       );
       await box.put(item.id, item.toMap(_testKey));
 
@@ -1255,7 +1255,7 @@ void main() {
         appVersion: '1.0.0+1',
         os: 'android',
         device: 'test',
-        createdAt: DateTime(2025, 1, 1),
+        createdAt: DateTime.now(),
       );
       // Write a valid map, then mutate `message` without recomputing HMAC.
       final map = item.toMap(_testKey);
@@ -1289,7 +1289,7 @@ void main() {
         appVersion: '1.0.0+1',
         os: 'android',
         device: 'test',
-        createdAt: DateTime(2025, 1, 1),
+        createdAt: DateTime.now(),
       );
       final map = item.toMap(_testKey);
       map['message'] = DateTime(2020, 1, 1);
@@ -1430,7 +1430,7 @@ void main() {
         appVersion: '1.0.0+1',
         os: 'android',
         device: 'test',
-        createdAt: DateTime(2025, 1, 1),
+        createdAt: DateTime.now(),
       );
       await box.put(good.id, good.toMap(_testKey));
       expect(box.length, 2);
@@ -1460,7 +1460,7 @@ void main() {
           appVersion: '1.0.0+1',
           os: 'android',
           device: 'test',
-          createdAt: DateTime(2025, 1, 1),
+          createdAt: DateTime.now(),
         );
         await box.put(item.id, item.toMap(_testKey));
       }
@@ -1500,7 +1500,7 @@ void main() {
         appVersion: '1.0.0+1',
         os: 'android',
         device: 'test',
-        createdAt: DateTime(2025, 1, 1),
+        createdAt: DateTime.now(),
       );
       await box.put(item.id, item.toMap(_testKey));
 
@@ -1543,7 +1543,7 @@ void main() {
           appVersion: '1.0.0+1',
           os: 'android',
           device: 'test',
-          createdAt: DateTime(2025, 1, 1),
+          createdAt: DateTime(2026, 9, 25),
         );
         await box.put(item.id, item.toMap(_testKey));
       }
@@ -1575,6 +1575,7 @@ void main() {
           scheduled.add((d, cb));
           return Timer(const Duration(days: 1), () {});
         },
+        now: () => now,
       );
       addTearDown(service.dispose);
 
@@ -1611,6 +1612,7 @@ void main() {
         cipher: _testCipher,
         hmacKey: _testKey,
         createTimer: (d, cb) => Timer(const Duration(days: 1), () {}),
+        now: () => fixedNow,
       );
       addTearDown(service.dispose);
 
@@ -1676,7 +1678,7 @@ void main() {
         appVersion: '1.0.0+1',
         os: 'android',
         device: 'test',
-        createdAt: DateTime(2025, 1, 1),
+        createdAt: DateTime(2026, 9, 25),
         attempts: 2,
       );
       await box.put(item.id, item.toMap(_testKey));
@@ -1723,7 +1725,7 @@ void main() {
         appVersion: '1.0.0+1',
         os: 'android',
         device: 'test',
-        createdAt: DateTime(2025, 1, 1),
+        createdAt: DateTime(2026, 9, 25),
         attempts: 1,
         nextRetryAt: now.add(const Duration(minutes: 5)),
       );
@@ -1763,6 +1765,63 @@ void main() {
       expect(Map<String, dynamic>.from(box.get('q-0') as Map), before);
     });
 
+    test('an item that outlived the TTL since launch is deleted unsent and the drain continues (#485)', () async {
+      final box = await Hive.openBox('feedback_worker_queue', encryptionCipher: _testCipher);
+      await queueItems(box, 1);
+      final now = DateTime(2026, 9, 25).add(const Duration(days: kFeedbackQueueTtlDays + 1));
+      final fresh = PendingFeedback(
+        id: 'q-fresh',
+        type: 'bug',
+        message: 'recent',
+        screenshotB64: '',
+        appVersion: '1.0.0+1',
+        os: 'android',
+        device: 'test',
+        createdAt: now,
+      );
+      await box.put(fresh.id, fresh.toMap(_testKey));
+      final bodies = <String>[];
+      final service = FeedbackService(
+        workerUrl: 'https://example.com/',
+        httpClient: MockClient((request) async {
+          bodies.add(request.body);
+          return http.Response('{"url":"x"}', 201);
+        }),
+        cipher: _testCipher,
+        hmacKey: _testKey,
+        now: () => now,
+      );
+      addTearDown(service.dispose);
+
+      await service.flushQueue();
+
+      expect(bodies, [contains('recent')]);
+      expect(box.length, 0);
+    });
+
+    test('an expired item is deleted even when a failing item ahead of it stops the flush (#485)', () async {
+      final box = await Hive.openBox('feedback_worker_queue', encryptionCipher: _testCipher);
+      await queueItems(box, 1);
+      final now = DateTime(2026, 9, 25).add(const Duration(days: kFeedbackQueueTtlDays + 1));
+      final failing = PendingFeedback(
+        id: 'a-failing',
+        type: 'bug',
+        message: 'keeps failing',
+        screenshotB64: '',
+        appVersion: '1.0.0+1',
+        os: 'android',
+        device: 'test',
+        createdAt: now,
+      );
+      await box.put(failing.id, failing.toMap(_testKey));
+      final r = retryService(() => http.Response('', 503), now: () => now);
+
+      await r.service.flushQueue();
+
+      expect(r.posts(), 1);
+      expect(box.keys, ['a-failing']);
+    });
+
     test('an item is dropped after kFeedbackMaxAttempts retryable responses', () async {
       final box = await Hive.openBox('feedback_worker_queue', encryptionCipher: _testCipher);
       final item = PendingFeedback(
@@ -1773,7 +1832,7 @@ void main() {
         appVersion: '1.0.0+1',
         os: 'android',
         device: 'test',
-        createdAt: DateTime(2025, 1, 1),
+        createdAt: DateTime(2026, 9, 25),
         attempts: kFeedbackMaxAttempts - 1,
       );
       await box.put(item.id, item.toMap(_testKey));

@@ -330,13 +330,14 @@ requirements:
 
   - id: CM-026
     title: Feedback queue retention (7-day TTL)
-    statement: "When the app starts, the system shall delete queued feedback items older than 7 days or with invalid integrity, limiting retention of user-generated content."
+    statement: "When the app starts, and whenever the queue is flushed, the system shall delete queued feedback items older than 7 days or with invalid integrity without sending them, limiting retention of user-generated content."
     category: non-functional
     priority: must
     status: active
     source: "back-ported (GDPR/CCPA data-minimisation, kFeedbackQueueTtlDays)"
     acceptance:
-      - "expireOldItems(7) runs during main() before the app launches"
+      - "expireOldItems(7) runs during main() before the app launches and before the connectivity listener can trigger a flush"
+      - "flushQueue deletes an item older than 7 days without POSTing it and continues the flush, so a long-running session never sends an expired item (#485)"
       - "Items with createdAt older than the cutoff are removed; newer valid items survive"
 
   - id: CM-027

@@ -235,9 +235,11 @@ class FeedbackService {
   Future<int> remainingCooldownSeconds() async =>
       await _rateLimitService?.remainingCooldownSeconds() ?? 0;
 
-  /// Flush queued items — called on connectivity change. Items still backing
-  /// off are skipped. Each POST is rate-limited like a direct submission;
-  /// once the limiter refuses, the remaining items stay queued. A cooldown
+  /// Flush queued items — called on connectivity change. Items older than
+  /// [kFeedbackQueueTtlDays] are deleted unsent, as [expireOldItems] does at
+  /// launch, so a long-running session cannot send them (#485). Items still
+  /// backing off are skipped. Each POST is rate-limited like a direct
+  /// submission; once the limiter refuses, the remaining items stay queued. A cooldown
   /// refusal schedules another flush for when it expires, so the queue keeps
   /// draining without a further connectivity event; an hourly-cap refusal
   /// waits for the next one.
@@ -254,22 +256,15 @@ class FeedbackService {
     gameLogger.d('FeedbackService.flushQueue');
     try {
       await _withBox('flushQueue', (box, hmacKey) async {
+        await _deleteStaleItems(box, hmacKey, kFeedbackQueueTtlDays);
         final keys = box.keys.toList();
         for (final key in keys) {
           // Per-item try/catch: a single bad row must not strand the rest of the queue.
           try {
             final raw = box.get(key);
-            if (raw == null || raw is! Map) {
-              await box.delete(key);
-              continue;
-            }
-            final map = Map<String, dynamic>.from(raw);
-            if (!_isValid(map, hmacKey)) {
-              gameLogger.w('FeedbackService.flushQueue: dropping invalid item key=$key');
-              await box.delete(key);
-              continue;
-            }
-            final item = PendingFeedback.fromMap(map);
+            // Gone since the sweep: a concurrent _enqueue dropped it to make room.
+            if (raw is! Map) continue;
+            final item = PendingFeedback.fromMap(Map<String, dynamic>.from(raw));
             final due = item.nextRetryAt;
             if (due != null && due.isAfter(_now())) continue;
             final refusal = await _rateLimitRefusal('flushQueue');
@@ -442,33 +437,42 @@ class FeedbackService {
   /// Remove items older than [ttlDays] or with invalid integrity.
   Future<void> expireOldItems(int ttlDays) async {
     gameLogger.d('FeedbackService.expireOldItems: ttlDays=$ttlDays');
-    await _withBox('expireOldItems', (box, hmacKey) async {
-      final cutoff = DateTime.now().subtract(Duration(days: ttlDays));
-      final keysToDelete = <dynamic>[];
-      for (final key in box.keys) {
-        final raw = box.get(key);
-        if (raw == null || raw is! Map) {
-          keysToDelete.add(key);
-          continue;
-        }
-        final map = Map<String, dynamic>.from(raw);
-        if (!_isValid(map, hmacKey)) {
-          keysToDelete.add(key);
-          continue;
-        }
-        final item = PendingFeedback.fromMap(map);
-        if (item.createdAt.isBefore(cutoff)) {
-          keysToDelete.add(key);
-        }
-      }
-      for (final key in keysToDelete) {
-        await box.delete(key);
-      }
-      if (keysToDelete.isNotEmpty) {
-        gameLogger.i('FeedbackService.expireOldItems: deleted ${keysToDelete.length} item(s)');
-      }
-    });
+    await _withBox(
+      'expireOldItems',
+      (box, hmacKey) => _deleteStaleItems(box, hmacKey, ttlDays),
+    );
   }
+
+  /// Deletes every item older than [ttlDays] or with invalid integrity. A
+  /// full pass of its own, so the send loop's early stops cannot shield an
+  /// expired item from deletion.
+  Future<void> _deleteStaleItems(Box box, List<int> hmacKey, int ttlDays) async {
+    final keysToDelete = <dynamic>[];
+    for (final key in box.keys) {
+      final raw = box.get(key);
+      if (raw == null || raw is! Map) {
+        keysToDelete.add(key);
+        continue;
+      }
+      final map = Map<String, dynamic>.from(raw);
+      if (!_isValid(map, hmacKey)) {
+        keysToDelete.add(key);
+        continue;
+      }
+      if (_isExpired(PendingFeedback.fromMap(map), ttlDays)) {
+        keysToDelete.add(key);
+      }
+    }
+    for (final key in keysToDelete) {
+      await box.delete(key);
+    }
+    if (keysToDelete.isNotEmpty) {
+      gameLogger.i('FeedbackService: deleted ${keysToDelete.length} stale item(s)');
+    }
+  }
+
+  bool _isExpired(PendingFeedback item, int ttlDays) =>
+      item.createdAt.isBefore(_now().subtract(Duration(days: ttlDays)));
 
   /// Returns whether [item] was persisted.
   Future<bool> _enqueue(PendingFeedback item) async {
