@@ -22,7 +22,7 @@ When a crash-reporting DSN is supplied at build time, the system SHALL report cr
 
 ### Requirement: Crash reports carry no personal data
 
-While crash reporting is on, the system SHALL NOT send personal data or screenshots and SHALL NOT collect performance traces. In release builds, framework debug output SHALL be silenced, and logs SHALL never contain feedback text or screenshots.
+While crash reporting is on, the system SHALL NOT send personal data or screenshots and SHALL NOT collect performance traces. In release builds, framework debug output SHALL NOT be written to the console; while crash reporting is on it is recorded only as breadcrumbs on crash reports, as disclosed in the privacy policy. Logs SHALL never contain feedback text or screenshots.
 
 #### Scenario: A crash in release
 - GIVEN crash reporting is on
