@@ -46,8 +46,8 @@ Future<void> main() async {
     cipher: cipher,
     hmacKey: hmacKey,
   );
-  feedbackService.listenConnectivity();
   await feedbackService.expireOldItems(kFeedbackQueueTtlDays);
+  feedbackService.listenConnectivity();
 
   void launch() => runApp(ProviderScope(
     child: CosmicMatchApp(

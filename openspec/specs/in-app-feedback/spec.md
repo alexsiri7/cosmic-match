@@ -85,11 +85,16 @@ A report that fails retryably SHALL be kept in an encrypted, signed local queue 
 
 ### Requirement: Stale queued reports expire
 
-At every launch, queued reports older than 7 days SHALL be deleted. The home screen SHALL offer to clear the queue, after confirmation, reporting whether it worked.
+At every launch, and whenever the queue is flushed, queued reports older than 7 days SHALL be deleted without being sent. The home screen SHALL offer to clear the queue, after confirmation, reporting whether it worked.
 
 #### Scenario: Stale report
 - GIVEN a report queued 8 days ago
 - WHEN the app starts
+- THEN the report is deleted without being sent
+
+#### Scenario: Report goes stale while the app runs
+- GIVEN a report queued 6 days ago and the app left running
+- WHEN connectivity returns 2 days later
 - THEN the report is deleted without being sent
 
 ### Requirement: Feedback is rate limited per device

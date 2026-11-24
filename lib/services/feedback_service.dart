@@ -235,9 +235,11 @@ class FeedbackService {
   Future<int> remainingCooldownSeconds() async =>
       await _rateLimitService?.remainingCooldownSeconds() ?? 0;
 
-  /// Flush queued items — called on connectivity change. Items still backing
-  /// off are skipped. Each POST is rate-limited like a direct submission;
-  /// once the limiter refuses, the remaining items stay queued. A cooldown
+  /// Flush queued items — called on connectivity change. Items older than
+  /// [kFeedbackQueueTtlDays] are deleted unsent, as [expireOldItems] does at
+  /// launch, so a long-running session cannot send them (#485). Items still
+  /// backing off are skipped. Each POST is rate-limited like a direct
+  /// submission; once the limiter refuses, the remaining items stay queued. A cooldown
   /// refusal schedules another flush for when it expires, so the queue keeps
   /// draining without a further connectivity event; an hourly-cap refusal
   /// waits for the next one.
@@ -270,6 +272,11 @@ class FeedbackService {
               continue;
             }
             final item = PendingFeedback.fromMap(map);
+            if (_isExpired(item, kFeedbackQueueTtlDays)) {
+              gameLogger.w('FeedbackService.flushQueue: dropping expired item key=$key');
+              await box.delete(key);
+              continue;
+            }
             final due = item.nextRetryAt;
             if (due != null && due.isAfter(_now())) continue;
             final refusal = await _rateLimitRefusal('flushQueue');
@@ -443,7 +450,6 @@ class FeedbackService {
   Future<void> expireOldItems(int ttlDays) async {
     gameLogger.d('FeedbackService.expireOldItems: ttlDays=$ttlDays');
     await _withBox('expireOldItems', (box, hmacKey) async {
-      final cutoff = DateTime.now().subtract(Duration(days: ttlDays));
       final keysToDelete = <dynamic>[];
       for (final key in box.keys) {
         final raw = box.get(key);
@@ -456,8 +462,7 @@ class FeedbackService {
           keysToDelete.add(key);
           continue;
         }
-        final item = PendingFeedback.fromMap(map);
-        if (item.createdAt.isBefore(cutoff)) {
+        if (_isExpired(PendingFeedback.fromMap(map), ttlDays)) {
           keysToDelete.add(key);
         }
       }
@@ -469,6 +474,9 @@ class FeedbackService {
       }
     });
   }
+
+  bool _isExpired(PendingFeedback item, int ttlDays) =>
+      item.createdAt.isBefore(_now().subtract(Duration(days: ttlDays)));
 
   /// Returns whether [item] was persisted.
   Future<bool> _enqueue(PendingFeedback item) async {
