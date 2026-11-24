@@ -502,16 +502,21 @@ void main() {
       });
     }
 
-    test('enforces 20-item cap — drops oldest when full', () async {
+    test('enforces 20-item cap — drops oldest by createdAt when full', () async {
       final client = MockClient((_) async => http.Response('', 503));
+      var now = DateTime(2026, 1, 1);
       final service = FeedbackService(
         workerUrl: 'https://example.com/feedback',
         httpClient: client,
         cipher: _testCipher,
         hmacKey: _testKey,
+        now: () => now,
       );
 
-      // Fill queue to 20 items
+      // Fill queue to 20 items, each with a distinct, increasing createdAt.
+      // Ids are random (SEC-01/C1), so Hive's sorted-key iteration order no
+      // longer lines up with insertion/creation order — eviction must key
+      // off createdAt instead of box.keys position.
       for (int i = 0; i < 20; i++) {
         await service.submit(
           type: 'bug',
@@ -521,13 +526,13 @@ void main() {
           os: 'android',
           device: 'test',
         );
+        now = now.add(const Duration(minutes: 1));
       }
 
       final box = await Hive.openBox('feedback_worker_queue', encryptionCipher: _testCipher);
       expect(box.length, 20);
-      final firstKey = box.keys.first;
 
-      // Submit one more — oldest should be evicted
+      // Submit one more — oldest by createdAt ('queued msg 0') should be evicted.
       await service.submit(
         type: 'bug',
         message: 'overflow item',
@@ -538,9 +543,9 @@ void main() {
       );
 
       expect(box.length, 20);
-      expect(box.get(firstKey), isNull); // oldest key evicted
-      final lastKey = box.keys.last;
-      expect((box.get(lastKey) as Map)['message'], 'overflow item');
+      final messages = box.values.map((v) => (v as Map)['message']).toSet();
+      expect(messages.contains('overflow item'), isTrue);
+      expect(messages.contains('queued msg 0'), isFalse);
     });
 
     test('skips POST and does not enqueue when message is too short', () async {
@@ -998,6 +1003,36 @@ void main() {
       expect(context['appVersion'], '2.0.0+3');
       expect(context['os'], 'android');
       expect(context['device'], 'Pixel 8');
+    });
+
+    test('generates unguessable 32-character hex ids (#307, SEC-26)', () async {
+      final ids = <String>[];
+      final client = MockClient((request) async {
+        ids.add((jsonDecode(request.body) as Map)['id'] as String);
+        return http.Response('{"url": "https://github.com/issue/1"}', 201);
+      });
+      final service = FeedbackService(
+        workerUrl: 'https://example.com/feedback',
+        httpClient: client,
+      );
+
+      for (var i = 0; i < 2; i++) {
+        await service.submit(
+          type: 'bug',
+          message: 'detailed bug report here',
+          screenshotB64: '',
+          appVersion: '1.0.0+1',
+          os: 'android',
+          device: 'Pixel',
+        );
+      }
+
+      expect(ids, hasLength(2));
+      expect(ids[0], isNot(equals(ids[1])));
+      for (final id in ids) {
+        expect(RegExp(r'^[0-9a-f]{32}$').hasMatch(id), isTrue,
+            reason: 'id must be 128 random bits as hex, got: $id');
+      }
     });
   });
 
