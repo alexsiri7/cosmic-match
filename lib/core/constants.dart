@@ -38,8 +38,11 @@ const int kFeedbackQueueTtlDays = 7;
 
 /// GitHub repository the feedback worker files reports into. Shown to the
 /// user in the consent text and sent in the worker payload; keep the two in
-/// sync (SEC-02). The payload field is client-supplied: the worker must not
-/// trust it for routing or access control (#307).
+/// sync (SEC-02). The payload field is client-supplied, but the worker
+/// validates it against a hardcoded allowlist and its GitHub token is scoped
+/// to only the allowlisted repos, so a forged value cannot route an issue
+/// elsewhere (verified against alexsiri7/interstellarai.net
+/// workers/feedback/src/index.ts — `ALLOWED_REPOS`, #307, #474).
 const String kFeedbackIssuesRepo = 'alexsiri7/cosmic-match';
 
 /// Published from `docs/privacy.html` via GitHub Pages; shown in the feedback
