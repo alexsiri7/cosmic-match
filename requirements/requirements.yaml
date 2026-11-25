@@ -795,3 +795,16 @@ requirements:
       - "StorageKeys.of returns null unless both the cipher and the HMAC key are non-null, and ProgressService and FeedbackQueue take their keys only through it"
       - "With only one of the two keys, ProgressService and FeedbackQueue never open their box: saves and queue writes are skipped, progress loads return initial values and queue reads return nothing, and an existing encrypted box is left intact rather than truncated or written in plaintext"
     notes: "Supplements CM-016 (signing) and CM-017 (encryption), each of which fails closed on its own key; this states that the two keys are a pair, so a box is never opened encrypted-but-unsigned or signed-but-unencrypted. CM-017's Cipher invariant note explains why a cipherless open must never happen. Covered by test/services/key_service_test.dart (key generation, reuse, separate storage), test/services/progress_service_integration_test.dart and test/services/feedback_service_test.dart (#317 fail-safe groups). No test exercises ProgressService with a cipher but no HMAC key; FeedbackQueue is tested with each key missing."
+
+  - id: CM-061
+    title: Swap and cascade animation pacing
+    statement: "When a swap or cascade step is animated, the system shall wait 220 ms after each swap or revert, 300 ms after gravity and 300 ms after refill before running the next step, and shall finish each step's tile movement within that wait."
+    category: non-functional
+    priority: should
+    status: active
+    source: "Issue #465 (requirements-gap orphan)"
+    acceptance:
+      - "GridWorld.runSwap slides both tiles over 0.2 s and then waits GridWorld.swapSettleMs (220 ms) before resolving the swap; an invalid swap slides them back over 0.2 s and waits swapSettleMs again before returning to idle"
+      - "Each cascade level waits GridWorld.gravitySettleMs (300 ms) after gravity, during which every falling tile moves to its new cell over 0.25 s, then GridWorld.refillSettleMs (300 ms) after refill before checking for the next cascade"
+      - "A refilled tile spawns above the board and moves to row y over 0.035 × (y + 1) s, so the slowest (the bottom row of 8) arrives in 280 ms, inside refillSettleMs"
+    notes: "Sets the pace of the CM-013 FSM's swapping → matching → falling → cascading steps; the waits are wall-clock delays, so a tile still moving when the next step starts has its stale move cancelled and is snapped to its cell before the next move (#117, #153). The three waits are the public constants swapSettleMs, gravitySettleMs and refillSettleMs in lib/game/world/grid_world.dart; the movement durations are literals there. Tests derive their pump durations from the constants: test/golden/golden_test_helpers.dart (midCascadePump, settledPump), used by test/golden/post_match_clear_test.dart, post_refill_test.dart and score_bar_test.dart, and test/game/score_persistence_test.dart. test/game/flame_refill_placement_test.dart asserts the refill worst case stays under refillSettleMs. No test asserts the 0.2 s swap or 0.25 s fall durations, or that they fit inside their waits."
