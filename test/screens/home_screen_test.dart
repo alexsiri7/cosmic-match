@@ -8,6 +8,24 @@ import 'package:cosmic_match/screens/home_screen.dart';
 void main() {
   setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
 
+  testWidgets('Send feedback button fires onFeedback', (tester) async {
+    var feedbackCalled = false;
+    await tester.pumpWidget(MaterialApp(
+      home: HomeScreen(
+        onPlay: () {},
+        onMap: () {},
+        onFeedback: () => feedbackCalled = true,
+        onClearFeedbackQueue: () {},
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Send feedback'));
+    await tester.pump();
+
+    expect(feedbackCalled, isTrue);
+  });
+
   testWidgets(
     'HomeScreen renders Clear feedback queue button and fires callback',
     (tester) async {
