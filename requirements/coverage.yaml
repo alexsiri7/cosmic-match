@@ -274,10 +274,12 @@ coverage:
 - id: CM-027
   status: covered
   code_paths:
+  - lib/services/rate_limit_policy.dart
   - lib/services/rate_limit_service.dart
   - lib/services/feedback_service.dart
   - lib/screens/feedback_sheet.dart
   test_paths:
+  - test/services/rate_limit_policy_test.dart
   - test/services/rate_limit_service_test.dart
   - test/services/feedback_service_test.dart
   - test/screens/feedback_sheet_test.dart
