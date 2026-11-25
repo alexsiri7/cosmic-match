@@ -706,7 +706,7 @@ void main() {
       bool isRedAt(double previewX) {
         final x = (previewX * 100 / preview.width).round();
         final i = (30 * 100 + x) * 4;
-        return pixels.getUint8(i) > 200 && pixels.getUint8(i + 1) < 100;
+        return _isRed(pixels, i);
       }
 
       const strokeX = 540.0;
@@ -767,7 +767,7 @@ void main() {
       expect((width, height), (60, 100), reason: 'the full screenshot is sent');
       bool isRedAt(int x, int row) {
         final i = (row * 60 + x) * 4;
-        return pixels.getUint8(i) > 200 && pixels.getUint8(i + 1) < 100;
+        return _isRed(pixels, i);
       }
 
       expect(isRedAt(48, 5), isTrue,
@@ -777,7 +777,7 @@ void main() {
 
     bool anyRed(ByteData pixels) {
       for (var i = 0; i < pixels.lengthInBytes; i += 4) {
-        if (pixels.getUint8(i) > 200 && pixels.getUint8(i + 1) < 100) {
+        if (_isRed(pixels, i)) {
           return true;
         }
       }
@@ -951,7 +951,7 @@ void main() {
       bool isRedAt(double previewX) {
         final x = ((previewX - pan) * 100 / preview.width).round();
         final i = (30 * 100 + x) * 4;
-        return pixels.getUint8(i) > 200 && pixels.getUint8(i + 1) < 100;
+        return _isRed(pixels, i);
       }
 
       expect(isRedAt(preview.width - 20), isTrue,
@@ -1180,6 +1180,9 @@ Future<Uint8List> _solidBlackPng(int width, int height) {
   }
   return _encodePng(pixels, width, height);
 }
+
+bool _isRed(ByteData pixels, int offset) =>
+    pixels.getUint8(offset) > 200 && pixels.getUint8(offset + 1) < 100;
 
 Future<Uint8List> _encodePng(Uint8List pixels, int width, int height) async {
   final completer = Completer<ui.Image>();
