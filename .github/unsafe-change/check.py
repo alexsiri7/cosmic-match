@@ -10,8 +10,10 @@ something on the denylist in .github/unsafe-change.yml:
   1. touches CI/deploy/infra/agent-instruction paths (deny_paths + extra_deny_paths);
   2. touches a path naming secrets/credential/auth handling (sensitive_path_words,
      except sensitive_path_exempt: fixtures, snapshots, docs);
-  3. adds a NEW dependency (name or git/path/URL source) to a manifest, or
-     edits package.json "scripts" / Cargo.toml [patch]/[replace]/build;
+  3. adds a NEW dependency (name or git/path/URL source) to a manifest, lowers
+     an existing one's version constraint, changes pubspec.lock without
+     pubspec.yaml or downgrades/repoints a locked package, or edits
+     package.json "scripts" / Cargo.toml [patch]/[replace]/build;
   4. adds lines that run processes, read environment variables or open raw
      sockets (code_patterns, per file extension);
   5. adds migration SQL beyond ordinary changes in the app's own schema
@@ -60,6 +62,8 @@ CLOSING_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b
 
 MANIFESTS = ("Cargo.toml", "package.json", "pyproject.toml", "go.mod", "pubspec.yaml")
 REQUIREMENTS_RE = re.compile(r"requirements[^/]*\.txt$")
+# Lockfiles judged with their manifest; other ecosystems' lockfiles pass.
+LOCKFILES = {"pubspec.lock": "pubspec.yaml"}
 
 
 def load_policy(path: str = POLICY_PATH) -> dict:
@@ -102,13 +106,23 @@ def _src(spec) -> str:
     return ""
 
 
-def _cargo(text: str) -> tuple[set[tuple[str, str]], dict]:
+def _version(spec) -> str:
+    """The version constraint of a string or {version: ...} spec, else ''."""
+    if isinstance(spec, dict):
+        spec = spec.get("version")
+    return "" if spec is None or isinstance(spec, (dict, list)) else str(spec)
+
+
+Deps = set[tuple[str, str, str]]  # (name, source, version constraint)
+
+
+def _cargo(text: str) -> tuple[Deps, dict]:
     doc = tomllib.loads(text)
-    deps: set[tuple[str, str]] = set()
+    deps: Deps = set()
     def table(t):
         for key, spec in (t or {}).items():
             name = spec.get("package", key) if isinstance(spec, dict) else key
-            deps.add((name, _src(spec)))
+            deps.add((name, _src(spec), _version(spec)))
     tables = [doc, doc.get("workspace", {})] + list(doc.get("target", {}).values())
     for t in tables:
         for k in ("dependencies", "dev-dependencies", "build-dependencies"):
@@ -119,27 +133,30 @@ def _cargo(text: str) -> tuple[set[tuple[str, str]], dict]:
     return deps, special
 
 
-def _npm(text: str) -> tuple[set[tuple[str, str]], dict]:
+def _npm(text: str) -> tuple[Deps, dict]:
     doc = json.loads(text)
     deps = set()
     for k in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
         for name, spec in (doc.get(k) or {}).items():
-            deps.add((name, _src(spec)))
+            deps.add((name, _src(spec), spec if isinstance(spec, str) else ""))
     for name in doc.get("bundleDependencies") or doc.get("bundledDependencies") or []:
-        deps.add((name, ""))
+        deps.add((name, "", ""))
     return deps, {k: doc.get(k) for k in ("scripts", "overrides", "resolutions", "pnpm", "workspaces")}
 
 
 _PEP508 = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*(.*)")
 
 
-def _pep508(req: str) -> tuple[str, str]:
+def _pep508(req: str) -> tuple[str, str, str]:
     m = _PEP508.match(req)
     if not m:
-        return (req.strip(), "unparsed")
+        return (req.strip(), "unparsed", "")
     rest = m.group(3)
-    src = rest.split("@", 1)[1].split(";")[0].strip() if rest.lstrip().startswith("@") else ""
-    return (re.sub(r"[-_.]+", "-", m.group(1)).lower(), src)
+    if rest.lstrip().startswith("@"):
+        src, constraint = rest.split("@", 1)[1].split(";")[0].strip(), ""
+    else:
+        src, constraint = "", rest.split(";")[0].strip()
+    return (re.sub(r"[-_.]+", "-", m.group(1)).lower(), src, constraint)
 
 
 _HASH_OPTION = re.compile(r"\s--hash[=\s]\S+")
@@ -160,7 +177,7 @@ def _logical_lines(text: str):
         yield pending
 
 
-def _requirements(text: str) -> tuple[set[tuple[str, str]], dict]:
+def _requirements(text: str) -> tuple[Deps, dict]:
     """pip requirements, including pip-compile --generate-hashes locks: a hash
     pins the artifact of a requirement, so changing it is not a new source."""
     deps, special = set(), []
@@ -175,7 +192,7 @@ def _requirements(text: str) -> tuple[set[tuple[str, str]], dict]:
     return deps, {"options and direct URLs": sorted(special)}
 
 
-def _pyproject(text: str) -> tuple[set[tuple[str, str]], dict]:
+def _pyproject(text: str) -> tuple[Deps, dict]:
     doc = tomllib.loads(text)
     deps = set()
     proj = doc.get("project", {})
@@ -191,14 +208,14 @@ def _pyproject(text: str) -> tuple[set[tuple[str, str]], dict]:
     tables += [g.get("dependencies") for g in poetry.get("group", {}).values()]
     for t in tables:
         for name, spec in (t or {}).items():
-            deps.add((re.sub(r"[-_.]+", "-", name).lower(), _src(spec)))
+            deps.add((re.sub(r"[-_.]+", "-", name).lower(), _src(spec), _version(spec)))
     tool = doc.get("tool", {})
     special = {"uv.sources": tool.get("uv", {}).get("sources"), "uv.index": tool.get("uv", {}).get("index"),
                "poetry.source": poetry.get("source"), "build-backend": doc.get("build-system", {}).get("build-backend")}
     return deps, special
 
 
-def _gomod(text: str) -> tuple[set[tuple[str, str]], dict]:
+def _gomod(text: str) -> tuple[Deps, dict]:
     deps, special, block = set(), [], None
     for raw in text.splitlines():
         line = raw.split("//", 1)[0].strip()
@@ -218,35 +235,77 @@ def _gomod(text: str) -> tuple[set[tuple[str, str]], dict]:
                 continue
             block_kw, words = m.group(1), m.group(2).split()
             if block_kw == "require" and words:
-                deps.add((words[0], ""))
+                deps.add((words[0], "", words[1] if len(words) > 1 else ""))
             elif block_kw in ("replace", "tool"):
                 special.append(block_kw + " " + " ".join(words))
             continue
         if block == "require" and words:
-            deps.add((words[0], ""))
+            deps.add((words[0], "", words[1] if len(words) > 1 else ""))
         elif block in ("replace", "tool"):
             special.append(block + " " + " ".join(words))
     return deps, {"replace/tool": sorted(special)}
 
 
-def _pubspec(text: str) -> tuple[set[tuple[str, str]], dict]:
+def _pubspec(text: str) -> tuple[Deps, dict]:
     doc = yaml.safe_load(text) or {}
     deps = set()
     for k in ("dependencies", "dev_dependencies"):
         for name, spec in (doc.get(k) or {}).items():
-            deps.add((name, _src(spec)))
+            deps.add((name, _src(spec), _version(spec)))
     return deps, {"dependency_overrides": doc.get("dependency_overrides")}
 
 
-def parse_manifest(path: str, text: str) -> tuple[set[tuple[str, str]], dict]:
+def parse_manifest(path: str, text: str) -> tuple[Deps, dict]:
     base = path.rsplit("/", 1)[-1]
     parser = {"Cargo.toml": _cargo, "package.json": _npm, "pyproject.toml": _pyproject,
               "go.mod": _gomod, "pubspec.yaml": _pubspec}.get(base, _requirements)
     return parser(text)
 
 
+_CMP = re.compile(r"(\^|~>|~=|~|>=|<=|===|==|!=|>|<|=)?\s*v?(\d+(?:\.\d+)*)(?:\.[xX*])*"
+                  r"(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?")
+_NO_FLOOR = ((), 0, ())
+
+
+def _vkey(core: str, pre: str) -> tuple:
+    """Semver-ordered key: `1` == `1.0.0`, a release above its prereleases."""
+    nums = [int(n) for n in core.split(".")]
+    while nums and nums[-1] == 0:
+        nums.pop()
+    ids = tuple((0, int(i)) if i.isdigit() else (1, i) for i in pre.split(".")) if pre else ()
+    return (tuple(nums), 0 if pre else 1, ids)
+
+
+def floor(constraint: str) -> tuple:
+    """Key of the lowest version a Cargo/npm/PEP 440/Go/pub constraint admits;
+    _NO_FLOOR when it has no lower bound (`*`, `any`, '', a dist-tag, ...)."""
+    best = None
+    for alt in (constraint or "").split("||"):
+        alt = alt.split(" - ", 1)[0]
+        lows = [_vkey(v, pre) for op, v, pre in _CMP.findall(alt) if op not in ("<", "<=", "!=")]
+        k = max(lows) if lows else _NO_FLOOR
+        best = k if best is None else min(best, k)
+    return best
+
+
+def _downgrades(before: dict, after: dict) -> list[str]:
+    """`name (old -> new)` for each key in both {(name, ...): constraint} maps whose floor went down."""
+    return sorted("%s (%s -> %s)" % (k[0], before[k] or "any", after[k] or "any")
+                  for k in before.keys() & after.keys() if floor(after[k]) < floor(before[k]))
+
+
+def _lowest(deps: Deps) -> dict:
+    """{(name, source): constraint}, the lowest-floored one when a pair repeats."""
+    out: dict = {}
+    for n, s, c in deps:
+        if (n, s) not in out or floor(c) < floor(out[(n, s)]):
+            out[(n, s)] = c
+    return out
+
+
 def dependency_problems(path: str, base_text: str | None, head_text: str | None) -> list[str]:
-    """New dependency names or sources, and changed build hooks (special keys)."""
+    """New dependency names or sources, downgraded constraints, and changed
+    build hooks (special keys)."""
     empty = "{}" if path.endswith("package.json") else ""
     try:
         before = parse_manifest(path, empty if base_text is None else base_text)
@@ -254,17 +313,57 @@ def dependency_problems(path: str, base_text: str | None, head_text: str | None)
     except Exception as e:  # noqa: BLE001 — anything unparsable fails closed
         return ["%s: could not parse the manifest (%s)" % (path, type(e).__name__)]
     problems = []
-    old_names = {n for n, _ in before[0]}
-    new = sorted(after[0] - before[0])
+    old, cur = _lowest(before[0]), _lowest(after[0])
+    old_names = {n for n, _ in old}
+    new = sorted(cur.keys() - old.keys())
     new_names = sorted({n for n, _ in new if n not in old_names})
     new_sources = ["%s (%s)" % (n, s) for n, s in new if s and n in old_names]
     if new_names:
         problems.append("%s: adds new dependencies: %s" % (path, ", ".join(new_names)))
     if new_sources:
         problems.append("%s: points dependencies at a new source: %s" % (path, ", ".join(new_sources)))
+    downgraded = _downgrades(old, cur)
+    if downgraded:
+        problems.append("%s: downgrades dependencies: %s" % (path, ", ".join(downgraded)))
     changed = sorted(k for k, v in after[1].items() if v not in (None, [], {}, "") and v != before[1].get(k))
     if changed:
         problems.append("%s: changes %s" % (path, ", ".join(changed)))
+    return problems
+
+
+def _pubspec_lock(text: str) -> dict[str, tuple[str, tuple]]:
+    """{package: (resolved version, source identity)}; raises on a malformed lock."""
+    packages = (yaml.safe_load(text) or {}).get("packages") or {}
+    if not isinstance(packages, dict):
+        raise ValueError("packages is not a mapping")
+    out = {}
+    for name, entry in packages.items():
+        if not isinstance(entry, dict) or not isinstance(entry.get("version"), str):
+            raise ValueError("bad entry for %s" % name)
+        desc = entry.get("description")
+        where = (desc.get("url") or desc.get("path")) if isinstance(desc, dict) else desc
+        out[name] = (entry["version"], (entry.get("source"), where))
+    return out
+
+
+def lockfile_problems(path: str, base_text: str | None, head_text: str | None, changed: set[str]) -> list[str]:
+    """A lockfile changed without its manifest, or a locked package downgraded or repointed."""
+    manifest = os.path.join(os.path.dirname(path), LOCKFILES[path.rsplit("/", 1)[-1]])
+    problems = []
+    if manifest not in changed:
+        problems.append("%s: changes the lockfile without a change to %s" % (path, manifest))
+    try:
+        before = _pubspec_lock(base_text or "")
+        after = _pubspec_lock(head_text or "")
+    except Exception as e:  # noqa: BLE001 — anything unparsable fails closed
+        return problems + ["%s: could not parse the lockfile (%s)" % (path, type(e).__name__)]
+    downgraded = _downgrades({(n,): v for n, (v, _) in before.items()}, {(n,): v for n, (v, _) in after.items()})
+    if downgraded:
+        problems.append("%s: downgrades locked packages: %s" % (path, ", ".join(downgraded)))
+    repointed = sorted("%s (%s -> %s)" % (n, before[n][1][1], after[n][1][1])
+                       for n in before.keys() & after.keys() if before[n][1] != after[n][1])
+    if repointed:
+        problems.append("%s: points locked packages at a new source: %s" % (path, ", ".join(repointed)))
     return problems
 
 
@@ -311,7 +410,7 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
     Each file: {filename, status, patch?, previous_filename?} as the GitHub
     pulls/files API returns them. fetch(path, "base"|"head") returns the
     file's text at that side of the PR, or None if it does not exist there;
-    it is called for dependency manifests, and for files a pattern must scan
+    it is called for dependency manifests and pubspec.lock, and for files a pattern must scan
     whose patch the API left out. It may raise: that fails closed.
     """
     problems: list[str] = []
@@ -326,6 +425,7 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
             raise RuntimeError("no fetcher")
         return fetch(path, side)
 
+    changed = {p for f in files for p in (f["filename"], f.get("previous_filename")) if p}
     for f in files:
         path, status = f["filename"], f["status"]
         paths = [path] + ([f["previous_filename"]] if f.get("previous_filename") else [])
@@ -338,14 +438,19 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
         if word:
             problems.append("%s: secrets/auth-handling path (%r)" % (path, word))
             continue
-        if any(is_manifest(p) for p in paths):
+        lock = next((p for p in paths if p.rsplit("/", 1)[-1] in LOCKFILES), None)
+        if lock or any(is_manifest(p) for p in paths):
+            kind = "lockfile" if lock else "manifest"
             try:
                 base_text = get(f.get("previous_filename") or path, "base") if status != "added" else None
                 head_text = get(path, "head") if status != "removed" else None
             except Exception as e:  # noqa: BLE001
-                problems.append("%s: could not read the manifest (%s)" % (path, e))
+                problems.append("%s: could not read the %s (%s)" % (path, kind, e))
                 continue
-            problems += dependency_problems(path, base_text, head_text)
+            if lock:
+                problems += lockfile_problems(lock, base_text, head_text, changed)
+            else:
+                problems += dependency_problems(path, base_text, head_text)
             continue
         if status == "removed":
             continue
