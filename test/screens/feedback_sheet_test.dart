@@ -364,6 +364,26 @@ void main() {
   );
 
   group('FeedbackSheet submit', () {
+    var submitCalled = false;
+    var submitSettled = false;
+
+    Future<void> pumpUntil(
+      WidgetTester tester,
+      bool Function() done, {
+      String what = 'condition',
+      int maxTries = 200,
+    }) async {
+      for (var i = 0; i < maxTries; i++) {
+        if (done()) return;
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+      if (!done()) {
+        fail('timed out waiting for $what');
+      }
+    }
+
     Future<void> openSheet(
       WidgetTester tester, {
       required Future<FeedbackResult> Function({
@@ -375,6 +395,25 @@ void main() {
       Future<int> Function() checkCooldown = _noCooldown,
       Uint8List? screenshotBytes,
     }) async {
+      submitCalled = false;
+      submitSettled = false;
+      Future<FeedbackResult> wrappedSubmit({
+        required String type,
+        required String message,
+        required String screenshotB64,
+        required bool includeDevice,
+      }) {
+        submitCalled = true;
+        final future = onSubmit(
+          type: type,
+          message: message,
+          screenshotB64: screenshotB64,
+          includeDevice: includeDevice,
+        );
+        future.then((_) => submitSettled = true, onError: (_) => submitSettled = true);
+        return future;
+      }
+
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -387,7 +426,7 @@ void main() {
               onPressed: () => showFeedbackSheet(
                 context,
                 screenshotBytes: screenshotBytes ?? _decodablePng,
-                onSubmit: onSubmit,
+                onSubmit: wrappedSubmit,
                 checkCooldown: checkCooldown,
               ),
               child: const Text('Open'),
@@ -398,13 +437,22 @@ void main() {
 
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
-      // Let the sheet read the screenshot's size, which the preview waits for.
-      await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)));
-      await tester.pump();
+      // Let the sheet read the screenshot's size, which the preview waits for:
+      // either the image appears, or the screenshot is reported unreadable.
+      await pumpUntil(
+        tester,
+        () =>
+            find.byType(Image).evaluate().isNotEmpty ||
+            find.textContaining("couldn't be loaded").evaluate().isNotEmpty,
+        what: 'the screenshot preview to be ready',
+      );
     }
 
-    Future<void> fillAndSubmit(WidgetTester tester, {String? text}) async {
+    Future<void> fillAndSubmit(
+      WidgetTester tester, {
+      String? text,
+      bool Function()? until,
+    }) async {
       await tester.tap(find.byType(Checkbox));
       await tester.pump();
       await tester.enterText(
@@ -413,15 +461,9 @@ void main() {
       );
       await tester.pump();
 
-      // Tap Submit, then alternate real-async waits (for each dart:ui render
-      // step) with pumps (to run its continuation in the test zone) until the
-      // submit callback has settled.
       await tester.tap(find.text('Submit'));
-      for (var i = 0; i < 10; i++) {
-        await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 50)));
-        await tester.pump();
-      }
+      await pumpUntil(tester, until ?? () => submitSettled,
+          what: 'submit to settle');
       // Consume only known test-infrastructure exceptions (image codec / font
       // loading) that fire during runAsync in the test backend. Re-throw
       // anything unexpected so real regressions surface immediately.
@@ -604,7 +646,7 @@ void main() {
           },
         );
 
-        await fillAndSubmit(tester);
+        await fillAndSubmit(tester, until: () => submitCalled);
         expect(submitted, isTrue);
         await tester.tapAt(const Offset(10, 10));
         await tester.pumpAndSettle();
@@ -615,9 +657,9 @@ void main() {
         } else {
           pending.complete((outcome: outcome, issueNumber: null));
         }
-        await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 50)));
-        await tester.pump();
+        await pumpUntil(
+            tester, () => find.text(text).evaluate().isNotEmpty,
+            what: text);
 
         expect(find.text(text), findsOneWidget);
       });

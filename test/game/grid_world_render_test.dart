@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:cosmic_match/game/cascade_controller.dart';
 import 'package:cosmic_match/game/world/grid_world.dart';
 import 'package:cosmic_match/models/tile_type.dart';
 
@@ -120,10 +121,28 @@ void main() {
     });
 
     test('cascade depth caps at maxDepth', () {
-      for (int i = 0; i < 25; i++) {
+      for (int i = 0; i < CascadeController.maxDepth + 5; i++) {
         world.cascade.increment();
       }
-      expect(world.cascade.depth, 20);
+      expect(world.cascade.depth, CascadeController.maxDepth);
+      expect(world.cascade.canContinue, isFalse);
+    });
+
+    test('reset after hitting the cap returns depth to zero and resumable', () {
+      for (int i = 0; i < CascadeController.maxDepth + 5; i++) {
+        world.cascade.increment();
+      }
+      world.cascade.reset();
+      expect(world.cascade.depth, 0);
+      expect(world.cascade.canContinue, isTrue);
+    });
+
+    test('canContinue stays true through maxDepth - 1 increments and flips false on the next', () {
+      for (int i = 0; i < CascadeController.maxDepth - 1; i++) {
+        world.cascade.increment();
+      }
+      expect(world.cascade.canContinue, isTrue);
+      world.cascade.increment();
       expect(world.cascade.canContinue, isFalse);
     });
   });

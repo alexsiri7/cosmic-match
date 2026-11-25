@@ -18,6 +18,19 @@ import 'throwing_storage.dart';
 final _testKey = List<int>.generate(32, (i) => i);
 final _testCipher = HiveAesCipher(List<int>.generate(32, (i) => i + 100));
 
+class _FakeTimer implements Timer {
+  bool cancelled = false;
+
+  @override
+  void cancel() => cancelled = true;
+
+  @override
+  bool get isActive => !cancelled;
+
+  @override
+  int get tick => 0;
+}
+
 void main() {
   group('PendingFeedback', () {
     test('toMap/fromMap round-trips correctly', () {
@@ -80,67 +93,6 @@ void main() {
         'id', 'type', 'message', 'screenshotB64',
         'appVersion', 'os', 'device', 'createdAt',
       ]));
-    });
-  });
-
-  group('FeedbackService queue (Hive)', () {
-    late Directory tempDir;
-
-    setUp(() {
-      tempDir = Directory.systemTemp.createTempSync('feedback_test_');
-      Hive.init(tempDir.path);
-    });
-
-    tearDown(() async {
-      await Hive.deleteBoxFromDisk('feedback_worker_queue');
-      await Hive.close();
-      if (tempDir.existsSync()) {
-        tempDir.deleteSync(recursive: true);
-      }
-    });
-
-    test('enqueue and read back items from Hive box', () async {
-      final box = await Hive.openBox('feedback_worker_queue', encryptionCipher: _testCipher);
-      final item = PendingFeedback(
-        id: 'q-1',
-        type: 'bug',
-        message: 'test message',
-        screenshotB64: 'img',
-        appVersion: '1.0.0+1',
-        os: 'android',
-        device: 'test',
-        createdAt: DateTime(2025, 1, 1),
-      );
-
-      await box.put(item.id, item.toMap(_testKey));
-      expect(box.length, 1);
-
-      final raw = box.get('q-1') as Map;
-      final restored = PendingFeedback.fromMap(Map<String, dynamic>.from(raw));
-      expect(restored.id, 'q-1');
-      expect(restored.message, 'test message');
-    });
-
-    test('multiple items can be stored and iterated', () async {
-      final box = await Hive.openBox('feedback_worker_queue', encryptionCipher: _testCipher);
-
-      for (int i = 0; i < 5; i++) {
-        final item = PendingFeedback(
-          id: 'item-$i',
-          type: 'bug',
-          message: 'queued msg $i',
-          screenshotB64: '',
-          appVersion: '1.0.0+1',
-          os: 'android',
-          device: 'test',
-          createdAt: DateTime(2025, 1, 1),
-        );
-        await box.put(item.id, item.toMap(_testKey));
-      }
-
-      expect(box.length, 5);
-      final keys = box.keys.toList();
-      expect(keys, hasLength(5));
     });
   });
 
@@ -1034,6 +986,45 @@ void main() {
             reason: 'id must be 128 random bits as hex, got: $id');
       }
     });
+
+    test('dispose() cancels the scheduled retry timer', () async {
+      _FakeTimer? fake;
+      final service = FeedbackService(
+        workerUrl: 'https://example.com/feedback',
+        httpClient: MockClient((_) async => http.Response('', 503)),
+        cipher: _testCipher,
+        hmacKey: _testKey,
+        createTimer: (d, cb) => fake = _FakeTimer(),
+      );
+
+      await submitOnce(service);
+
+      expect(fake, isNotNull);
+      service.dispose();
+      expect(fake!.cancelled, isTrue);
+    });
+
+    test('scheduling a second retry timer cancels the first one', () async {
+      final fakes = <_FakeTimer>[];
+      final service = FeedbackService(
+        workerUrl: 'https://example.com/feedback',
+        httpClient: MockClient((_) async => http.Response('', 503)),
+        cipher: _testCipher,
+        hmacKey: _testKey,
+        createTimer: (d, cb) {
+          final fake = _FakeTimer();
+          fakes.add(fake);
+          return fake;
+        },
+      );
+
+      await submitOnce(service);
+      await submitOnce(service);
+
+      expect(fakes, hasLength(2));
+      expect(fakes[0].cancelled, isTrue);
+      expect(fakes[1].cancelled, isFalse);
+    });
   });
 
   group('FeedbackService.remainingCooldownSeconds', () {
@@ -1263,10 +1254,11 @@ void main() {
       await box.put(item.id, map);
       expect(box.length, 1);
 
-      // POST should never be called — but if it were, the test would still
-      // pass because the mock always returns 201. The assertion that matters
-      // is that the tampered row is removed without being POSTed.
-      final client = MockClient((_) async => http.Response('{"url":"x"}', 201));
+      var posts = 0;
+      final client = MockClient((_) async {
+        posts++;
+        return http.Response('{"url":"x"}', 201);
+      });
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: client,
@@ -1275,6 +1267,7 @@ void main() {
       );
 
       await service.flushQueue();
+      expect(posts, 0, reason: 'a tampered row must never reach the worker');
       expect(box.length, 0,
           reason: 'tampered item should be dropped, not sent to worker');
     });
@@ -1322,7 +1315,11 @@ void main() {
       });
       expect(box.length, 1);
 
-      final client = MockClient((_) async => http.Response('{"url":"x"}', 201));
+      var posts = 0;
+      final client = MockClient((_) async {
+        posts++;
+        return http.Response('{"url":"x"}', 201);
+      });
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: client,
@@ -1331,6 +1328,7 @@ void main() {
       );
 
       await service.flushQueue();
+      expect(posts, 0, reason: 'a tampered row must never reach the worker');
       expect(box.length, 0,
           reason: 'item missing HMAC should be dropped without retry');
     });
@@ -1435,7 +1433,11 @@ void main() {
       await box.put(good.id, good.toMap(_testKey));
       expect(box.length, 2);
 
-      final client = MockClient((_) async => http.Response('{"url":"x"}', 201));
+      final bodies = <String>[];
+      final client = MockClient((request) async {
+        bodies.add(request.body);
+        return http.Response('{"url":"x"}', 201);
+      });
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: client,
@@ -1447,6 +1449,9 @@ void main() {
       // Both rows should be removed: the bad one as invalid, the good one as sent.
       expect(box.length, 0,
           reason: 'a bad row must not abort the loop and strand later valid items');
+      expect(bodies, hasLength(1),
+          reason: 'only the good row should ever reach the worker');
+      expect(jsonDecode(bodies.single)['id'], 'good');
     });
 
     test('stops posting once the rate limiter refuses and leaves the rest queued', () async {
@@ -1697,6 +1702,11 @@ void main() {
       (HttpDate.format(DateTime.utc(2026, 9, 25, 14)), const Duration(hours: 2)),
       ('10', const Duration(seconds: kFeedbackRetryBaseSeconds)),
       ('soon', const Duration(seconds: kFeedbackRetryBaseSeconds)),
+      ('-5', const Duration(seconds: kFeedbackRetryBaseSeconds)),
+      (
+        HttpDate.format(DateTime.utc(2026, 9, 25, 11)),
+        const Duration(seconds: kFeedbackRetryBaseSeconds),
+      ),
     ]) {
       test('Retry-After "$header" sets a ${expected.inSeconds}s backoff', () async {
         final box = await Hive.openBox('feedback_worker_queue', encryptionCipher: _testCipher);
@@ -1861,6 +1871,59 @@ void main() {
       expect(Map<String, dynamic>.from(box.get('q-0') as Map), before);
       expect(r.scheduled, isEmpty);
     });
+
+    test('a concurrent flushQueue call does not double-POST the same item', () async {
+      final box = await Hive.openBox('feedback_worker_queue', encryptionCipher: _testCipher);
+      await queueItems(box, 1);
+
+      var posts = 0;
+      final gate = Completer<void>();
+      final service = FeedbackService(
+        workerUrl: 'https://example.com/',
+        httpClient: MockClient((_) async {
+          posts++;
+          await gate.future;
+          return http.Response('{"url":"x"}', 201);
+        }),
+        cipher: _testCipher,
+        hmacKey: _testKey,
+        now: () => DateTime(2026, 9, 25, 12),
+      );
+
+      final a = service.flushQueue();
+      final b = service.flushQueue();
+      for (var i = 0; i < 100 && posts == 0; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      gate.complete();
+      await Future.wait([a, b]);
+
+      expect(posts, 1, reason: 'a duplicate POST means a duplicate GitHub issue');
+      expect(box.length, 0);
+
+      await service.flushQueue();
+      expect(posts, 1,
+          reason: 'the _flushing guard must release once the first flush completes');
+    });
+
+    for (final status in [400, 401, 403]) {
+      test('a permanent $status rejection during flush drops the item and the drain continues',
+          () async {
+        final box = await Hive.openBox('feedback_worker_queue', encryptionCipher: _testCipher);
+        await queueItems(box, 2);
+        var calls = 0;
+        final r = retryService(
+          () => http.Response('', calls++ == 0 ? status : 201),
+          now: () => DateTime(2026, 9, 25, 12),
+        );
+
+        await r.service.flushQueue();
+
+        expect(r.posts(), 2);
+        expect(box.length, 0);
+        expect(r.scheduled, isEmpty);
+      });
+    }
   });
 
   group('FeedbackService.expireOldItems', () {
