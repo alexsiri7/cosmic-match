@@ -313,7 +313,7 @@ requirements:
       - "Release CI injects FEEDBACK_HMAC_SECRET and outgoing requests carry a timestamp header and a valid signature over `<timestamp>.<exact JSON body>`"
       - "With an empty secret neither header is sent; once the production worker enforces signatures it rejects the request with 401 and the item is dropped, not re-queued"
       - "The signed body carries the PendingFeedback `id`, identical on every retry of the same item (#307)"
-    notes: "The production worker (alexsiri7/interstellarai.net, workers/feedback/) does not yet verify signatures or timestamps; unsigned requests are currently accepted. Enforcement is tracked in #253. The secret is compiled into the APK and shared by every install, so it is recoverable and is not client authentication (#307). The body's `repo` field is client-supplied; the worker must not trust it for routing or access control (#307)."
+    notes: "The production worker (alexsiri7/interstellarai.net, workers/feedback/) does not yet verify signatures or timestamps; unsigned requests are currently accepted. Enforcement is tracked in #253. The secret is compiled into the APK and shared by every install, so it is recoverable and is not client authentication (#307). The body's `repo` field is client-supplied; the worker validates it against a hardcoded `ALLOWED_REPOS` set (workers/feedback/src/index.ts) and its GitHub token is scoped only to those repos, so a forged value cannot route an issue outside them — confirmed not exploitable as an IDOR (#307, #474)."
 
   - id: CM-025
     title: Offline feedback queue
