@@ -28,6 +28,9 @@ class RateLimitService {
   final _storage = const FlutterSecureStorage();
   final DateTime Function() _now;
 
+  /// Completes when the last [tryAcquire] has finished; each one waits for it.
+  Future<void> _lastAcquire = Future.value();
+
   RateLimitService({
     @visibleForTesting Map<String, String>? testStorage,
     @visibleForTesting DateTime Function()? now,
@@ -128,8 +131,27 @@ class RateLimitService {
     }
   }
 
-  /// Record a submission attempt — updates cooldown timestamp and hourly count.
-  Future<void> recordSubmission() async {
+  /// Checks the limits and, when allowed, records the submission before
+  /// returning, so the returned status is a claim on that submission.
+  ///
+  /// Calls run one at a time: [checkStatus] and the record both await
+  /// storage, so two overlapping callers (a direct submit and a queue flush)
+  /// could otherwise both read the same "allowed" state before either
+  /// records (#491).
+  Future<RateLimitStatus> tryAcquire() {
+    final acquired = _lastAcquire.then((_) => _checkAndRecord());
+    _lastAcquire = acquired;
+    return acquired;
+  }
+
+  Future<RateLimitStatus> _checkAndRecord() async {
+    final status = await checkStatus();
+    if (status.allowed) await _recordSubmission();
+    return status;
+  }
+
+  /// Updates the cooldown timestamp and hourly count.
+  Future<void> _recordSubmission() async {
     try {
       await _write(
         _keyLastSubmit,
