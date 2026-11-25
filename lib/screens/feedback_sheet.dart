@@ -226,6 +226,7 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
             unreadable: _screenshotUnreadable,
             drawMode: _drawMode,
             onToggleMode: () => setState(() => _drawMode = !_drawMode),
+            onAnnotationChanged: () => setState(() {}),
           ),
           const SizedBox(height: 16),
         ],
@@ -400,7 +401,7 @@ class _SheetHeader extends StatelessWidget {
 
 /// The square screenshot preview the player draws on or pans, with the
 /// draw/pan toggle above it.
-class _AnnotationCanvas extends StatefulWidget {
+class _AnnotationCanvas extends StatelessWidget {
   final Key previewKey;
   final Uint8List screenshotBytes;
   final ScreenshotAnnotation annotation;
@@ -408,6 +409,7 @@ class _AnnotationCanvas extends StatefulWidget {
   final bool unreadable;
   final bool drawMode;
   final VoidCallback onToggleMode;
+  final VoidCallback onAnnotationChanged;
 
   const _AnnotationCanvas({
     required this.previewKey,
@@ -417,16 +419,11 @@ class _AnnotationCanvas extends StatefulWidget {
     required this.unreadable,
     required this.drawMode,
     required this.onToggleMode,
+    required this.onAnnotationChanged,
   });
 
   @override
-  State<_AnnotationCanvas> createState() => _AnnotationCanvasState();
-}
-
-class _AnnotationCanvasState extends State<_AnnotationCanvas> {
-  @override
   Widget build(BuildContext context) {
-    final drawMode = widget.drawMode;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
@@ -437,7 +434,7 @@ class _AnnotationCanvasState extends State<_AnnotationCanvas> {
             size: 18,
           ),
           tooltip: drawMode ? 'Switch to pan mode' : 'Switch to draw mode',
-          onPressed: widget.onToggleMode,
+          onPressed: onToggleMode,
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(),
         ),
@@ -445,7 +442,7 @@ class _AnnotationCanvasState extends State<_AnnotationCanvas> {
         ClipRRect(
           borderRadius: BorderRadius.circular(_previewCornerRadius),
           child: AspectRatio(
-            key: widget.previewKey,
+            key: previewKey,
             aspectRatio: 1,
             child: _buildPreview(),
           ),
@@ -455,7 +452,7 @@ class _AnnotationCanvasState extends State<_AnnotationCanvas> {
   }
 
   Widget? _buildPreview() {
-    if (widget.unreadable) {
+    if (unreadable) {
       return Center(
         child: Text(
           "The screenshot couldn't be loaded, so it won't be attached.",
@@ -464,30 +461,31 @@ class _AnnotationCanvasState extends State<_AnnotationCanvas> {
         ),
       );
     }
-    final imageSize = widget.imageSize;
+    final imageSize = this.imageSize;
     if (imageSize == null) return null;
-    final annotation = widget.annotation;
     return GestureDetector(
       onPanStart: (d) {
-        if (widget.drawMode) {
-          setState(() => annotation.startStroke(d.localPosition));
+        if (drawMode) {
+          annotation.startStroke(d.localPosition);
+          onAnnotationChanged();
         }
       },
-      onPanUpdate: (d) => setState(() {
-        if (widget.drawMode) {
+      onPanUpdate: (d) {
+        if (drawMode) {
           annotation.extendStroke(d.localPosition);
         } else {
           annotation.panBy(d.delta);
         }
-      }),
+        onAnnotationChanged();
+      },
       onPanEnd: (_) {
-        if (widget.drawMode) annotation.endStroke();
+        if (drawMode) annotation.endStroke();
       },
       child: CustomPaint(
         foregroundPainter: _DrawPainter(annotation, imageSize),
         child: Transform.translate(
           offset: annotation.pan,
-          child: Image.memory(widget.screenshotBytes, fit: BoxFit.contain),
+          child: Image.memory(screenshotBytes, fit: BoxFit.contain),
         ),
       ),
     );
