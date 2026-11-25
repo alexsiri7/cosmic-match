@@ -782,3 +782,16 @@ requirements:
       - "The Validate specs job installs the CLI with npm ci --ignore-scripts from .github/openspec, then runs .github/openspec/node_modules/.bin/openspec validate --specs --strict from the repository root"
       - "Every capability spec in openspec/specs/*/spec.md is validated, and any strict-mode error or warning makes the command, and so the job, exit non-zero"
     notes: "How the CLI is pinned and kept current is CM-058. If a Dependabot bump of the CLI fails --strict, the specs are fixed in that pull request rather than holding the pin back (#270). test_runs_installed_cli_in_strict_mode in .github/workflow-tests/test_openspec_pinned.py asserts the install and the --specs --strict invocation; no test asserts the workflow's triggers or permissions. Whether a failing job blocks merging is a branch-protection setting, not part of the workflow file."
+
+  - id: CM-060
+    title: Paired storage keys (AES-256 + HMAC, opened together or not at all)
+    statement: "The system shall generate, on first use, an AES-256 storage key and a separate 256-bit HMAC key, persist both in platform secure storage, and reuse them on later launches; when either key is unavailable, the system shall not open the progress or feedback-queue box."
+    category: non-functional
+    priority: must
+    status: active
+    source: "Issue #464 (requirements-gap orphan), PR #317, SEC-004, SEC-008"
+    acceptance:
+      - "KeyService.getCipher and KeyService.getHmacKey each generate a 32-byte key with Hive.generateSecureKey on first use, store it under its own secure-storage entry (hive_aes_key, hive_hmac_key), and return the stored key on later calls; the two keys differ"
+      - "StorageKeys.of returns null unless both the cipher and the HMAC key are non-null, and ProgressService and FeedbackQueue take their keys only through it"
+      - "With only one of the two keys, ProgressService and FeedbackQueue never open their box: saves and queue writes are skipped, progress loads return initial values and queue reads return nothing, and an existing encrypted box is left intact rather than truncated or written in plaintext"
+    notes: "Supplements CM-016 (signing) and CM-017 (encryption), each of which fails closed on its own key; this states that the two keys are a pair, so a box is never opened encrypted-but-unsigned or signed-but-unencrypted. CM-017's Cipher invariant note explains why a cipherless open must never happen. Covered by test/services/key_service_test.dart (key generation, reuse, separate storage), test/services/progress_service_integration_test.dart and test/services/feedback_service_test.dart (#317 fail-safe groups). No test exercises ProgressService with a cipher but no HMAC key; FeedbackQueue is tested with each key missing."
