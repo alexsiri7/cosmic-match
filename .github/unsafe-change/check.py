@@ -121,6 +121,8 @@ def _cargo(text: str) -> tuple[Deps, dict]:
     deps: Deps = set()
     def table(t):
         for key, spec in (t or {}).items():
+            if isinstance(spec, dict) and spec.get("workspace") is True:
+                continue  # inherited: [workspace.dependencies] declares it and is read too
             name = spec.get("package", key) if isinstance(spec, dict) else key
             deps.add((name, _src(spec), _version(spec)))
     tables = [doc, doc.get("workspace", {})] + list(doc.get("target", {}).values())
@@ -262,18 +264,43 @@ def parse_manifest(path: str, text: str) -> tuple[Deps, dict]:
     return parser(text)
 
 
-_CMP = re.compile(r"(\^|~>|~=|~|>=|<=|===|==|!=|>|<|=)?\s*v?(\d+(?:\.\d+)*)(?:\.[xX*])*"
-                  r"(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?")
+# The lookbehind keeps digits inside a word (the 1 of `rc1`) from reading as a version.
+_CMP = re.compile(r"(?<![\w.+-])(\^|~>|~=|~|>=|<=|===|==|!=|>|<|=)?\s*v?(\d+(?:\.\d+)*)(?:\.[xX*])*"
+                  r"(?:-([0-9A-Za-z.-]+)|((?:[._-]?(?:alpha|beta|preview|pre|rc|post|rev|dev|a|b|c|r)[._-]?\d*)+))?"
+                  r"(?:\+[0-9A-Za-z.-]+)?", re.I)
 _NO_FLOOR = ((), 0, ())
 
 
-def _vkey(core: str, pre: str) -> tuple:
-    """Semver-ordered key: `1` == `1.0.0`, a release above its prereleases."""
+def _vkey(core: str, pre: str, pep: str) -> tuple:
+    """Version-ordered key: `1` == `1.0.0`, a release above its semver
+    prereleases and PEP 440 dev/a/b/rc releases, and below its post releases."""
     nums = [int(n) for n in core.split(".")]
     while nums and nums[-1] == 0:
         nums.pop()
+    if pep:
+        return (tuple(nums),) + _pep440_suffix(pep)
     ids = tuple((0, int(i)) if i.isdigit() else (1, i) for i in pre.split(".")) if pre else ()
     return (tuple(nums), 0 if pre else 1, ids)
+
+
+def _pep440_suffix(suffix: str) -> tuple:
+    """(0, ids) for a pre/dev release, (1, ids) for a post release, ordered
+    as PEP 440 orders them: .devN < aN < bN < rcN < release < .postN."""
+    pre = post = dev = None
+    for kw, n in re.findall(r"([a-z]+)[._-]?(\d*)", suffix.lower()):
+        n = int(n or 0)
+        if kw == "dev":
+            dev = n
+        elif kw in ("post", "rev", "r"):
+            post = n
+        else:
+            pre = ({"a": 0, "alpha": 0, "b": 1, "beta": 1}.get(kw, 2), n)
+    tail = ((0, -1 if post is None else post), (0, 1 if dev is None else 0), (0, dev or 0))
+    if pre is None and post is None:
+        pre = (-1, 0)  # N.devM sorts below N's prereleases
+    if pre is None:
+        return (1, tail)
+    return (0, ((0, pre[0]), (0, pre[1])) + tail)
 
 
 def floor(constraint: str) -> tuple:
@@ -282,7 +309,7 @@ def floor(constraint: str) -> tuple:
     best = None
     for alt in (constraint or "").split("||"):
         alt = alt.split(" - ", 1)[0]
-        lows = [_vkey(v, pre) for op, v, pre in _CMP.findall(alt) if op not in ("<", "<=", "!=")]
+        lows = [_vkey(v, pre, pep) for op, v, pre, pep in _CMP.findall(alt) if op not in ("<", "<=", "!=")]
         k = max(lows) if lows else _NO_FLOOR
         best = k if best is None else min(best, k)
     return best
@@ -341,7 +368,8 @@ def _pubspec_lock(text: str) -> dict[str, tuple[str, tuple]]:
         if not isinstance(entry, dict) or not isinstance(entry.get("version"), str):
             raise ValueError("bad entry for %s" % name)
         desc = entry.get("description")
-        where = (desc.get("url") or desc.get("path")) if isinstance(desc, dict) else desc
+        # a git source is pinned by its resolved-ref (commit), not its url
+        where = " ".join(str(desc[k]) for k in ("url", "path", "resolved-ref") if k in desc) if isinstance(desc, dict) else desc
         out[name] = (entry["version"], (entry.get("source"), where))
     return out
 
@@ -439,7 +467,8 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
             problems.append("%s: secrets/auth-handling path (%r)" % (path, word))
             continue
         lock = next((p for p in paths if p.rsplit("/", 1)[-1] in LOCKFILES), None)
-        if lock or any(is_manifest(p) for p in paths):
+        manifest = any(is_manifest(p) for p in paths)
+        if lock or manifest:
             kind = "lockfile" if lock else "manifest"
             try:
                 base_text = get(f.get("previous_filename") or path, "base") if status != "added" else None
@@ -449,7 +478,7 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
                 continue
             if lock:
                 problems += lockfile_problems(lock, base_text, head_text, changed)
-            else:
+            if manifest:  # a rename between a lockfile and a manifest is judged as both
                 problems += dependency_problems(path, base_text, head_text)
             continue
         if status == "removed":
