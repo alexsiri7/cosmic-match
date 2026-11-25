@@ -20,6 +20,16 @@ Send feedback SHALL be reachable from the home screen and the game screen. It SH
 - WHEN the player draws in the empty band beside it
 - THEN the mark is shown neither in the preview nor in the submitted screenshot
 
+#### Scenario: Marking past the preview's edge
+- GIVEN the player has panned the screenshot
+- WHEN a mark is dragged past the edge of the preview box
+- THEN the part past the edge is in neither the preview nor the submitted screenshot
+
+#### Scenario: Unreadable screenshot
+- GIVEN a screenshot the sheet cannot read
+- WHEN the sheet opens
+- THEN the preview says the screenshot won't be attached, and it is not sent
+
 #### Scenario: Capture fails
 - GIVEN screenshot capture throws
 - WHEN the player opens feedback

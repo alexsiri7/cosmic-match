@@ -86,6 +86,7 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
   // Null until the screenshot's header is read; the preview waits for it so
   // strokes can be clipped to the image as it is shown.
   Size? _imageSize;
+  bool _screenshotUnreadable = false;
 
   @override
   void initState() {
@@ -123,10 +124,17 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
       buffer.dispose();
       if (mounted) setState(() => _imageSize = size);
     } catch (e, stack) {
-      gameLogger.w('FeedbackSheet: screenshot unreadable',
-          error: e, stackTrace: stack);
+      FlutterError.reportError(FlutterErrorDetails(
+        exception: e,
+        stack: stack,
+        library: 'feedback sheet',
+        context: ErrorDescription('while reading the screenshot'),
+      ));
+      if (mounted) setState(() => _screenshotUnreadable = true);
     }
   }
+
+  bool get _attachScreenshot => _includeScreenshot && !_screenshotUnreadable;
 
   /// Where the whole screenshot sits in the unpanned preview box
   /// (BoxFit.contain, centred).
@@ -172,7 +180,7 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
 
     try {
       final annotatedB64 =
-          _includeScreenshot ? await _renderAnnotatedScreenshot() : '';
+          _attachScreenshot ? await _renderAnnotatedScreenshot() : '';
       if (!mounted) return;
       final result = await widget.onSubmit(
         type: _selectedType,
@@ -259,7 +267,7 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
     final fields = [
       'feedback type',
       'description',
-      if (_includeScreenshot) 'annotated screenshot',
+      if (_attachScreenshot) 'annotated screenshot',
       'app version',
       'OS',
       if (_includeDevice) 'device model',
@@ -283,6 +291,13 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
     final shown = _shownRect(imageSize);
     final scale = imageSize.width / shown.width;
     Offset toImage(Offset p) => (p - _imageOffset - shown.topLeft) * scale;
+    // Strokes dragged past the preview box are hidden there, so keep them out
+    // of the upload too.
+    canvas.clipRRect(RRect.fromRectAndRadius(
+      Rect.fromPoints(
+          toImage(Offset.zero), toImage(Offset(_previewWidth, _previewHeight))),
+      const Radius.circular(_previewCornerRadius) * scale,
+    ));
     for (final path in _drawPaths) {
       for (int i = 0; i < path.length - 1; i++) {
         final a = path[i];
@@ -380,11 +395,24 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
                           ),
                           const SizedBox(height: 4),
                           ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius:
+                                BorderRadius.circular(_previewCornerRadius),
                             child: SizedBox(
                               width: _previewWidth,
                               height: _previewHeight,
-                              child: imageSize == null
+                              child: _screenshotUnreadable
+                                  ? Center(
+                                      child: Text(
+                                        "The screenshot couldn't be loaded, "
+                                        "so it won't be attached.",
+                                        textAlign: TextAlign.center,
+                                        style: GoogleFonts.ibmPlexMono(
+                                          fontSize: 12,
+                                          color: kCosmicWarning,
+                                        ),
+                                      ),
+                                    )
+                                  : imageSize == null
                                   ? null
                                   : GestureDetector(
                                       onPanStart: (d) {
@@ -694,6 +722,8 @@ class _TypeButton extends StatelessWidget {
     );
   }
 }
+
+const _previewCornerRadius = 12.0;
 
 final _unfocusedBorder = OutlineInputBorder(
   borderRadius: BorderRadius.circular(12),
