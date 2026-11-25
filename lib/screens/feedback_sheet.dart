@@ -10,6 +10,7 @@ import '../core/constants.dart';
 import '../core/logger.dart';
 import '../game/theme/cosmic_theme.dart';
 import '../models/feedback_result.dart';
+import '../models/screenshot_annotation.dart';
 import '../services/feedback_policy.dart';
 
 /// Shows the feedback bottom sheet. When the user taps Submit, [onSubmit] is
@@ -68,8 +69,10 @@ class _FeedbackSheet extends StatefulWidget {
 
 class _FeedbackSheetState extends State<_FeedbackSheet> {
   final _descController = TextEditingController();
+  final _annotation = ScreenshotAnnotation();
+  // On the square preview box, whose size the annotation's preview space is.
+  final _previewKey = GlobalKey();
   String _selectedType = 'bug';
-  final List<List<Offset?>> _drawPaths = [[]];
   bool _submitting = false;
   int _cooldownSeconds = 0;
   Timer? _cooldownTimer;
@@ -77,13 +80,7 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
   bool _privacyAccepted = false;
   bool _includeScreenshot = true;
   bool _includeDevice = true;
-  bool _policyLinkCopied = false;
   String? _submitError;
-  Offset _imageOffset = Offset.zero;
-  // Updated by LayoutBuilder on each build; read by `_renderAnnotatedScreenshot()`
-  // to scale annotation coordinates from preview space to image space.
-  double _previewWidth = 300;
-  double _previewHeight = 200;
   // Null until the screenshot's header is read; the preview waits for it so
   // strokes can be clipped to the image as it is shown.
   Size? _imageSize;
@@ -137,16 +134,6 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
 
   bool get _attachScreenshot => _includeScreenshot && !_screenshotUnreadable;
 
-  /// Where the whole screenshot sits in the unpanned preview box
-  /// (BoxFit.contain, centred).
-  Rect _shownRect(Size imageSize) {
-    final previewBox = Offset.zero & Size(_previewWidth, _previewHeight);
-    return Alignment.center.inscribe(
-      applyBoxFit(BoxFit.contain, imageSize, previewBox.size).destination,
-      previewBox,
-    );
-  }
-
   void _startCooldownTimer() {
     _cooldownTimer?.cancel();
     _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -183,8 +170,13 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
     final messenger = ScaffoldMessenger.of(context);
 
     try {
-      final annotatedB64 =
-          _attachScreenshot ? await _renderAnnotatedScreenshot() : '';
+      final annotatedB64 = _attachScreenshot
+          ? await _renderAnnotatedScreenshot(
+              widget.screenshotBytes,
+              _annotation,
+              _previewKey.currentContext!.size!,
+            )
+          : '';
       if (!mounted) return;
       final result = await widget.onSubmit(
         type: _selectedType,
@@ -192,40 +184,15 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
         screenshotB64: annotatedB64,
         includeDevice: _includeDevice,
       );
-      String withScreenshotNote(String text) =>
-          _includeScreenshot && annotatedB64.isEmpty
-              ? "$text The screenshot couldn't be attached."
-              : text;
-      switch (result.outcome) {
-        case FeedbackOutcome.sent:
+      switch (feedbackOutcomeMessage(
+        result,
+        screenshotLost: _includeScreenshot && annotatedB64.isEmpty,
+      )) {
+        case FeedbackConfirmation(:final text, :final issueNumber):
           if (mounted) Navigator.pop(context);
-          final issueNumber = result.issueNumber;
-          if (issueNumber != null) {
-            _showIssueReference(
-              messenger,
-              issueNumber,
-              withScreenshotNote('Feedback sent as issue #$issueNumber.'),
-            );
-          } else {
-            _showMessage(messenger, withScreenshotNote('Feedback sent.'));
-          }
-        case FeedbackOutcome.queued:
-          if (mounted) Navigator.pop(context);
-          _showMessage(
-            messenger,
-            withScreenshotNote(
-              "Couldn't reach the server — your feedback will be sent "
-              'automatically later.',
-            ),
-          );
-        case FeedbackOutcome.rateLimited:
-          _showSubmitError(
-            messenger,
-            'Too many reports — please wait before sending again.',
-          );
-          await _initCooldown();
-        case FeedbackOutcome.notSent:
-          _showSubmitError(messenger, "Feedback couldn't be sent.");
+          messenger.showSnackBar(_confirmationSnackBar(text, issueNumber));
+        case FeedbackRefusal(:final text):
+          _showSubmitError(messenger, text);
           await _initCooldown();
       }
     } catch (e, stack) {
@@ -240,101 +207,140 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
     if (mounted) {
       setState(() => _submitError = text);
     } else {
-      _showMessage(messenger, text);
+      messenger.showSnackBar(SnackBar(content: Text(text)));
     }
-  }
-
-  void _showMessage(ScaffoldMessengerState messenger, String text) {
-    messenger.showSnackBar(SnackBar(content: Text(text)));
-  }
-
-  void _showIssueReference(
-    ScaffoldMessengerState messenger,
-    int issueNumber,
-    String text,
-  ) {
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(text),
-        duration: const Duration(seconds: 10),
-        action: SnackBarAction(
-          label: 'COPY LINK',
-          onPressed: () => Clipboard.setData(ClipboardData(
-            text: 'https://github.com/$kFeedbackIssuesRepo/issues/$issueNumber',
-          )),
-        ),
-      ),
-    );
-  }
-
-  String get _sentFieldsText {
-    final fields = [
-      'feedback type',
-      'description',
-      if (_attachScreenshot) 'annotated screenshot',
-      'app version',
-      'OS',
-      if (_includeDevice) 'device model',
-    ];
-    return '${fields.sublist(0, fields.length - 1).join(', ')}, '
-        'and ${fields.last}';
-  }
-
-  Future<String> _renderAnnotatedScreenshot() async {
-    final codec = await ui.instantiateImageCodec(widget.screenshotBytes);
-    final frame = await codec.getNextFrame();
-    final image = frame.image;
-
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    canvas.drawImage(image, Offset.zero, Paint());
-
-    // Draw annotations mapped from preview space to image space.
-    final paint = _strokeAnnotationPaint();
-    final imageSize = Size(image.width.toDouble(), image.height.toDouble());
-    final shown = _shownRect(imageSize);
-    final scale = imageSize.width / shown.width;
-    Offset toImage(Offset p) => (p - _imageOffset - shown.topLeft) * scale;
-    // Strokes dragged past the preview box are hidden there, so keep them out
-    // of the upload too.
-    canvas.clipRRect(RRect.fromRectAndRadius(
-      Rect.fromPoints(
-          toImage(Offset.zero), toImage(Offset(_previewWidth, _previewHeight))),
-      const Radius.circular(_previewCornerRadius) * scale,
-    ));
-    for (final path in _drawPaths) {
-      for (int i = 0; i < path.length - 1; i++) {
-        final a = path[i];
-        final b = path[i + 1];
-        if (a == null || b == null) continue;
-        canvas.drawLine(toImage(a), toImage(b), paint);
-      }
-    }
-
-    final picture = recorder.endRecording();
-    final rendered = await picture.toImage(image.width, image.height);
-    final byteData = await rendered.toByteData(format: ui.ImageByteFormat.png);
-    image.dispose();
-    rendered.dispose();
-
-    if (byteData == null) return '';
-    final encoded = base64Encode(byteData.buffer.asUint8List());
-    if (!screenshotFits(encoded)) {
-      gameLogger.w(
-        '_renderAnnotatedScreenshot: screenshot exceeds ${kMaxScreenshotB64Bytes}B '
-        '(actual=${encoded.length}) — omitting screenshot',
-      );
-      return '';
-    }
-    return encoded;
   }
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    return _SheetFrame(
+      children: [
+        const _SheetHeader(),
+        const SizedBox(height: 16),
+        if (_includeScreenshot) ...[
+          _AnnotationCanvas(
+            previewKey: _previewKey,
+            screenshotBytes: widget.screenshotBytes,
+            annotation: _annotation,
+            imageSize: _imageSize,
+            unreadable: _screenshotUnreadable,
+            drawMode: _drawMode,
+            onToggleMode: () => setState(() => _drawMode = !_drawMode),
+            onAnnotationChanged: () => setState(() {}),
+          ),
+          const SizedBox(height: 16),
+        ],
+        _TypePicker(
+          selected: _selectedType,
+          onSelected: (type) => setState(() => _selectedType = type),
+        ),
+        const SizedBox(height: 16),
+        _DescriptionField(
+          controller: _descController,
+          onChanged: () => setState(() {}),
+        ),
+        const SizedBox(height: 20),
+        _IncludeSwitch(
+          label: 'Attach screenshot',
+          value: _includeScreenshot,
+          onChanged: _submitting
+              ? null
+              : (value) => setState(() => _includeScreenshot = value),
+        ),
+        _IncludeSwitch(
+          label: 'Include device model',
+          value: _includeDevice,
+          onChanged: _submitting
+              ? null
+              : (value) => setState(() => _includeDevice = value),
+        ),
+        const SizedBox(height: 8),
+        _PrivacyConsent(
+          accepted: _privacyAccepted,
+          onChanged: (value) => setState(() => _privacyAccepted = value),
+          attachScreenshot: _attachScreenshot,
+          includeDevice: _includeDevice,
+        ),
+        _SubmitSection(
+          error: _submitError,
+          cooldownSeconds: _cooldownSeconds,
+          submitting: _submitting,
+          onSubmit: _canSubmit ? _handleSubmit : null,
+        ),
+      ],
+    );
+  }
+}
 
+SnackBar _confirmationSnackBar(String text, int? issueNumber) {
+  if (issueNumber == null) return SnackBar(content: Text(text));
+  return SnackBar(
+    content: Text(text),
+    duration: const Duration(seconds: 10),
+    action: SnackBarAction(
+      label: 'COPY LINK',
+      onPressed: () => Clipboard.setData(ClipboardData(
+        text: 'https://github.com/$kFeedbackIssuesRepo/issues/$issueNumber',
+      )),
+    ),
+  );
+}
+
+Future<String> _renderAnnotatedScreenshot(
+  Uint8List screenshotBytes,
+  ScreenshotAnnotation annotation,
+  Size previewSize,
+) async {
+  final codec = await ui.instantiateImageCodec(screenshotBytes);
+  final frame = await codec.getNextFrame();
+  final image = frame.image;
+
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  canvas.drawImage(image, Offset.zero, Paint());
+
+  final toImage = annotation.toImageSpace(
+    previewSize,
+    Size(image.width.toDouble(), image.height.toDouble()),
+  );
+  // Strokes dragged past the preview box are hidden there, so keep them out
+  // of the upload too.
+  canvas.clipRRect(RRect.fromRectAndRadius(
+    toImage.previewBounds,
+    const Radius.circular(_previewCornerRadius) * toImage.scale,
+  ));
+  final paint = _strokeAnnotationPaint();
+  for (final (a, b) in annotation.segments()) {
+    canvas.drawLine(toImage.map(a), toImage.map(b), paint);
+  }
+
+  final picture = recorder.endRecording();
+  final rendered = await picture.toImage(image.width, image.height);
+  final byteData = await rendered.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  rendered.dispose();
+
+  if (byteData == null) return '';
+  final encoded = base64Encode(byteData.buffer.asUint8List());
+  if (!screenshotFits(encoded)) {
+    gameLogger.w(
+      '_renderAnnotatedScreenshot: screenshot exceeds ${kMaxScreenshotB64Bytes}B '
+      '(actual=${encoded.length}) — omitting screenshot',
+    );
+    return '';
+  }
+  return encoded;
+}
+
+class _SheetFrame extends StatelessWidget {
+  final List<Widget> children;
+
+  const _SheetFrame({required this.children});
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
-      margin: EdgeInsets.only(bottom: bottomInset),
+      margin: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       decoration: BoxDecoration(
         gradient: RadialGradient(
           center: const Alignment(0.0, -1.0),
@@ -352,307 +358,381 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Handle
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.3),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'SEND FEEDBACK',
-                  style: GoogleFonts.ibmPlexMono(
-                    fontSize: 11,
-                    letterSpacing: 2.5,
-                    color: Colors.white.withValues(alpha: 0.65),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                if (_includeScreenshot) ...[
-                  // Screenshot preview with draw overlay
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      _previewWidth = constraints.maxWidth;
-                      _previewHeight = _previewWidth;
-                      final imageSize = _imageSize;
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          IconButton(
-                            icon: Icon(
-                              _drawMode ? Icons.edit : Icons.pan_tool,
-                              color: _drawMode
-                                  ? kCosmicAccent
-                                  : Colors.white.withValues(alpha: 0.6),
-                              size: 18,
-                            ),
-                            tooltip: _drawMode ? 'Switch to pan mode' : 'Switch to draw mode',
-                            onPressed: () => setState(() => _drawMode = !_drawMode),
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(),
-                          ),
-                          const SizedBox(height: 4),
-                          ClipRRect(
-                            borderRadius:
-                                BorderRadius.circular(_previewCornerRadius),
-                            child: SizedBox(
-                              width: _previewWidth,
-                              height: _previewHeight,
-                              child: _screenshotUnreadable
-                                  ? Center(
-                                      child: Text(
-                                        "The screenshot couldn't be loaded, "
-                                        "so it won't be attached.",
-                                        textAlign: TextAlign.center,
-                                        style: GoogleFonts.ibmPlexMono(
-                                          fontSize: 12,
-                                          color: kCosmicWarning,
-                                        ),
-                                      ),
-                                    )
-                                  : imageSize == null
-                                  ? null
-                                  : GestureDetector(
-                                      onPanStart: (d) {
-                                        if (_drawMode) {
-                                          setState(() {
-                                            _drawPaths.add([d.localPosition]);
-                                          });
-                                        }
-                                      },
-                                      onPanUpdate: (d) {
-                                        setState(() {
-                                          if (_drawMode) {
-                                            _drawPaths.last
-                                                .add(d.localPosition);
-                                          } else {
-                                            _imageOffset += d.delta;
-                                          }
-                                        });
-                                      },
-                                      onPanEnd: (_) {
-                                        if (_drawMode) _drawPaths.last.add(null);
-                                      },
-                                      child: CustomPaint(
-                                        // Clipped to the image: strokes beside it
-                                        // fall outside the sent screenshot.
-                                        foregroundPainter: _DrawPainter(
-                                          _drawPaths,
-                                          _shownRect(imageSize)
-                                              .shift(_imageOffset),
-                                        ),
-                                        child: Transform.translate(
-                                          offset: _imageOffset,
-                                          child: Image.memory(
-                                            widget.screenshotBytes,
-                                            fit: BoxFit.contain,
-                                            width: _previewWidth,
-                                            height: _previewHeight,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                // Type picker
-                Row(
-                  children: [
-                    for (final (i, (label, type)) in [
-                      ('Bug', 'bug'),
-                      ('Feature', 'feature'),
-                      ('Other', 'other'),
-                    ].indexed) ...[
-                      if (i > 0) const SizedBox(width: 8),
-                      _TypeButton(
-                        label: label,
-                        selected: _selectedType == type,
-                        onTap: () => setState(() => _selectedType = type),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 16),
-                // Description field
-                TextField(
-                  controller: _descController,
-                  maxLines: 3,
-                  maxLength: kMaxFeedbackMessageLength,
-                  style: GoogleFonts.ibmPlexMono(fontSize: 13, color: Colors.white),
-                  decoration: InputDecoration(
-                    hintText: 'Describe the issue...',
-                    hintStyle: GoogleFonts.ibmPlexMono(
-                      fontSize: 13,
-                      color: Colors.white.withValues(alpha: 0.4),
-                    ),
-                    helperText: 'At least $kMinFeedbackMessageLength characters',
-                    helperStyle: GoogleFonts.ibmPlexMono(
-                      fontSize: 11,
-                      color: Colors.white.withValues(alpha: 0.5),
-                    ),
-                    filled: true,
-                    fillColor: Colors.white.withValues(alpha: 0.06),
-                    border: _unfocusedBorder,
-                    enabledBorder: _unfocusedBorder,
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: kCosmicAccent.withValues(alpha: 0.5)),
-                    ),
-                  ),
-                  onChanged: (_) => setState(() {}),
-                ),
-                const SizedBox(height: 20),
-                _IncludeSwitch(
-                  label: 'Attach screenshot',
-                  value: _includeScreenshot,
-                  onChanged: _submitting
-                      ? null
-                      : (value) => setState(() => _includeScreenshot = value),
-                ),
-                _IncludeSwitch(
-                  label: 'Include device model',
-                  value: _includeDevice,
-                  onChanged: _submitting
-                      ? null
-                      : (value) => setState(() => _includeDevice = value),
-                ),
-                const SizedBox(height: 8),
-                // Privacy consent
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Checkbox(
-                        value: _privacyAccepted,
-                        activeColor: kCosmicAccent,
-                        checkColor: kCosmicInk,
-                        onChanged: (value) =>
-                            setState(() => _privacyAccepted = value!),
-                      ),
-                      Flexible(
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: Text(
-                            'Your $_sentFieldsText will be sent to our '
-                            'server and filed as an issue on the public GitHub '
-                            'repository github.com/$kFeedbackIssuesRepo, where it '
-                            'stays until deleted. Do not include personal information. '
-                            'If it cannot be sent right away it is kept on this device '
-                            'for up to $kFeedbackQueueTtlDays days.',
-                            style: GoogleFonts.ibmPlexMono(
-                              fontSize: 11,
-                              color: Colors.white.withValues(alpha: 0.55),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          'Privacy policy: $kPrivacyPolicyUrl',
-                          style: GoogleFonts.ibmPlexMono(
-                            fontSize: 11,
-                            color: Colors.white.withValues(alpha: 0.55),
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          _policyLinkCopied ? Icons.check : Icons.copy,
-                          color: Colors.white.withValues(alpha: 0.6),
-                          size: 18,
-                        ),
-                        tooltip: 'Copy privacy policy link',
-                        onPressed: () async {
-                          await Clipboard.setData(
-                            const ClipboardData(text: kPrivacyPolicyUrl),
-                          );
-                          if (mounted) setState(() => _policyLinkCopied = true);
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                if (_submitError case final error?)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Center(
-                      child: Text(
-                        error,
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.ibmPlexMono(
-                          fontSize: 12,
-                          color: Colors.redAccent,
-                        ),
-                      ),
-                    ),
-                  ),
-                // Cooldown countdown
-                if (_cooldownSeconds > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Center(
-                      child: Text(
-                        'Try again in $_cooldownSeconds seconds',
-                        style: GoogleFonts.ibmPlexMono(
-                          fontSize: 12,
-                          color: Colors.white.withValues(alpha: 0.5),
-                        ),
-                      ),
-                    ),
-                  ),
-                // Submit button
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: _canSubmit ? _handleSubmit : null,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: kCosmicAccent,
-                      foregroundColor: kCosmicInk,
-                      disabledBackgroundColor: kCosmicAccent.withValues(alpha: 0.3),
-                      disabledForegroundColor: kCosmicInk.withValues(alpha: 0.5),
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(100),
-                      ),
-                      textStyle: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.3,
-                      ),
-                    ),
-                    child: _submitting
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: kCosmicInk),
-                          )
-                        : const Text('Submit'),
-                  ),
-                ),
-              ],
+              children: children,
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _SheetHeader extends StatelessWidget {
+  const _SheetHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Center(
+          child: Container(
+            width: 40,
+            height: 4,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.3),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'SEND FEEDBACK',
+          style: GoogleFonts.ibmPlexMono(
+            fontSize: 11,
+            letterSpacing: 2.5,
+            color: Colors.white.withValues(alpha: 0.65),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The square screenshot preview the player draws on or pans, with the
+/// draw/pan toggle above it.
+class _AnnotationCanvas extends StatelessWidget {
+  final Key previewKey;
+  final Uint8List screenshotBytes;
+  final ScreenshotAnnotation annotation;
+  final Size? imageSize;
+  final bool unreadable;
+  final bool drawMode;
+  final VoidCallback onToggleMode;
+  final VoidCallback onAnnotationChanged;
+
+  const _AnnotationCanvas({
+    required this.previewKey,
+    required this.screenshotBytes,
+    required this.annotation,
+    required this.imageSize,
+    required this.unreadable,
+    required this.drawMode,
+    required this.onToggleMode,
+    required this.onAnnotationChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        IconButton(
+          icon: Icon(
+            drawMode ? Icons.edit : Icons.pan_tool,
+            color: drawMode ? kCosmicAccent : Colors.white.withValues(alpha: 0.6),
+            size: 18,
+          ),
+          tooltip: drawMode ? 'Switch to pan mode' : 'Switch to draw mode',
+          onPressed: onToggleMode,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(),
+        ),
+        const SizedBox(height: 4),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(_previewCornerRadius),
+          child: AspectRatio(
+            key: previewKey,
+            aspectRatio: 1,
+            child: _buildPreview(),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget? _buildPreview() {
+    if (unreadable) {
+      return Center(
+        child: Text(
+          "The screenshot couldn't be loaded, so it won't be attached.",
+          textAlign: TextAlign.center,
+          style: GoogleFonts.ibmPlexMono(fontSize: 12, color: kCosmicWarning),
+        ),
+      );
+    }
+    final imageSize = this.imageSize;
+    if (imageSize == null) return null;
+    return GestureDetector(
+      onPanStart: (d) {
+        if (drawMode) {
+          annotation.startStroke(d.localPosition);
+          onAnnotationChanged();
+        }
+      },
+      onPanUpdate: (d) {
+        if (drawMode) {
+          annotation.extendStroke(d.localPosition);
+        } else {
+          annotation.panBy(d.delta);
+        }
+        onAnnotationChanged();
+      },
+      onPanEnd: (_) {
+        if (drawMode) annotation.endStroke();
+      },
+      child: CustomPaint(
+        foregroundPainter: _DrawPainter(annotation, imageSize),
+        child: Transform.translate(
+          offset: annotation.pan,
+          child: Image.memory(screenshotBytes, fit: BoxFit.contain),
+        ),
+      ),
+    );
+  }
+}
+
+class _TypePicker extends StatelessWidget {
+  final String selected;
+  final ValueChanged<String> onSelected;
+
+  const _TypePicker({required this.selected, required this.onSelected});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        for (final (i, (label, type)) in [
+          ('Bug', 'bug'),
+          ('Feature', 'feature'),
+          ('Other', 'other'),
+        ].indexed) ...[
+          if (i > 0) const SizedBox(width: 8),
+          _TypeButton(
+            label: label,
+            selected: selected == type,
+            onTap: () => onSelected(type),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _DescriptionField extends StatelessWidget {
+  final TextEditingController controller;
+  final VoidCallback onChanged;
+
+  const _DescriptionField({required this.controller, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: controller,
+      maxLines: 3,
+      maxLength: kMaxFeedbackMessageLength,
+      style: GoogleFonts.ibmPlexMono(fontSize: 13, color: Colors.white),
+      decoration: InputDecoration(
+        hintText: 'Describe the issue...',
+        hintStyle: GoogleFonts.ibmPlexMono(
+          fontSize: 13,
+          color: Colors.white.withValues(alpha: 0.4),
+        ),
+        helperText: 'At least $kMinFeedbackMessageLength characters',
+        helperStyle: GoogleFonts.ibmPlexMono(
+          fontSize: 11,
+          color: Colors.white.withValues(alpha: 0.5),
+        ),
+        filled: true,
+        fillColor: Colors.white.withValues(alpha: 0.06),
+        border: _unfocusedBorder,
+        enabledBorder: _unfocusedBorder,
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: kCosmicAccent.withValues(alpha: 0.5)),
+        ),
+      ),
+      onChanged: (_) => onChanged(),
+    );
+  }
+}
+
+/// The consent checkbox, naming what will be sent, and the privacy policy link.
+class _PrivacyConsent extends StatefulWidget {
+  final bool accepted;
+  final ValueChanged<bool> onChanged;
+  final bool attachScreenshot;
+  final bool includeDevice;
+
+  const _PrivacyConsent({
+    required this.accepted,
+    required this.onChanged,
+    required this.attachScreenshot,
+    required this.includeDevice,
+  });
+
+  @override
+  State<_PrivacyConsent> createState() => _PrivacyConsentState();
+}
+
+class _PrivacyConsentState extends State<_PrivacyConsent> {
+  bool _policyLinkCopied = false;
+
+  String get _sentFieldsText {
+    final fields = [
+      'feedback type',
+      'description',
+      if (widget.attachScreenshot) 'annotated screenshot',
+      'app version',
+      'OS',
+      if (widget.includeDevice) 'device model',
+    ];
+    return '${fields.sublist(0, fields.length - 1).join(', ')}, '
+        'and ${fields.last}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final noteStyle = GoogleFonts.ibmPlexMono(
+      fontSize: 11,
+      color: Colors.white.withValues(alpha: 0.55),
+    );
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Checkbox(
+                value: widget.accepted,
+                activeColor: kCosmicAccent,
+                checkColor: kCosmicInk,
+                onChanged: (value) => widget.onChanged(value!),
+              ),
+              Flexible(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    'Your $_sentFieldsText will be sent to our '
+                    'server and filed as an issue on the public GitHub '
+                    'repository github.com/$kFeedbackIssuesRepo, where it '
+                    'stays until deleted. Do not include personal information. '
+                    'If it cannot be sent right away it is kept on this device '
+                    'for up to $kFeedbackQueueTtlDays days.',
+                    style: noteStyle,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  'Privacy policy: $kPrivacyPolicyUrl',
+                  style: noteStyle,
+                ),
+              ),
+              IconButton(
+                icon: Icon(
+                  _policyLinkCopied ? Icons.check : Icons.copy,
+                  color: Colors.white.withValues(alpha: 0.6),
+                  size: 18,
+                ),
+                tooltip: 'Copy privacy policy link',
+                onPressed: () async {
+                  await Clipboard.setData(
+                    const ClipboardData(text: kPrivacyPolicyUrl),
+                  );
+                  if (mounted) setState(() => _policyLinkCopied = true);
+                },
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The submit error, the cooldown countdown, and the Submit button.
+class _SubmitSection extends StatelessWidget {
+  final String? error;
+  final int cooldownSeconds;
+  final bool submitting;
+  final VoidCallback? onSubmit;
+
+  const _SubmitSection({
+    required this.error,
+    required this.cooldownSeconds,
+    required this.submitting,
+    required this.onSubmit,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        if (error case final error?)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Center(
+              child: Text(
+                error,
+                textAlign: TextAlign.center,
+                style: GoogleFonts.ibmPlexMono(
+                  fontSize: 12,
+                  color: Colors.redAccent,
+                ),
+              ),
+            ),
+          ),
+        if (cooldownSeconds > 0)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Center(
+              child: Text(
+                'Try again in $cooldownSeconds seconds',
+                style: GoogleFonts.ibmPlexMono(
+                  fontSize: 12,
+                  color: Colors.white.withValues(alpha: 0.5),
+                ),
+              ),
+            ),
+          ),
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton(
+            onPressed: onSubmit,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: kCosmicAccent,
+              foregroundColor: kCosmicInk,
+              disabledBackgroundColor: kCosmicAccent.withValues(alpha: 0.3),
+              disabledForegroundColor: kCosmicInk.withValues(alpha: 0.5),
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(100),
+              ),
+              textStyle: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.3,
+              ),
+            ),
+            child: submitting
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: kCosmicInk),
+                  )
+                : const Text('Submit'),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -741,25 +821,21 @@ Paint _strokeAnnotationPaint() => Paint()
   ..style = PaintingStyle.stroke;
 
 class _DrawPainter extends CustomPainter {
-  final List<List<Offset?>> paths;
-  final Rect clip;
-  _DrawPainter(this.paths, this.clip);
+  final ScreenshotAnnotation annotation;
+  final Size imageSize;
+  _DrawPainter(this.annotation, this.imageSize);
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.clipRect(clip);
+    // Clipped to the image: strokes beside it fall outside the sent screenshot.
+    canvas.clipRect(annotation.shownImageRect(size, imageSize));
     final paint = _strokeAnnotationPaint();
-    for (final path in paths) {
-      for (int i = 0; i < path.length - 1; i++) {
-        final a = path[i];
-        final b = path[i + 1];
-        if (a == null || b == null) continue;
-        canvas.drawLine(a, b, paint);
-      }
+    for (final (a, b) in annotation.segments()) {
+      canvas.drawLine(a, b, paint);
     }
   }
 
+  // The annotation is changed in place, so a rebuild may carry new strokes.
   @override
-  bool shouldRepaint(covariant _DrawPainter oldDelegate) => 
-      paths != oldDelegate.paths || clip != oldDelegate.clip;
+  bool shouldRepaint(covariant _DrawPainter oldDelegate) => true;
 }
