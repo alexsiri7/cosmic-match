@@ -18,6 +18,29 @@ import 'throwing_storage.dart';
 final _testKey = List<int>.generate(32, (i) => i);
 final _testCipher = HiveAesCipher(List<int>.generate(32, (i) => i + 100));
 
+/// Holds the first [checkStatus] open until a second one starts (or a short
+/// timeout passes), so a check and charge split into separate calls would let
+/// both callers read the same "allowed" state.
+class _OverlapProbeRateLimiter extends RateLimitService {
+  _OverlapProbeRateLimiter({required super.now}) : super(testStorage: {});
+
+  final _secondCheck = Completer<void>();
+  var _checks = 0;
+
+  @override
+  Future<RateLimitStatus> checkStatus() async {
+    if (++_checks == 1) {
+      await Future.any([
+        _secondCheck.future,
+        Future<void>.delayed(const Duration(milliseconds: 200)),
+      ]);
+    } else if (!_secondCheck.isCompleted) {
+      _secondCheck.complete();
+    }
+    return super.checkStatus();
+  }
+}
+
 class _FakeTimer implements Timer {
   bool cancelled = false;
 
@@ -647,7 +670,7 @@ void main() {
           reason: 'fail-open rate limiter must not block submission');
     });
 
-    test('calls recordSubmission after successful POST (201)', () async {
+    test('charges the rate limit after a successful POST (201)', () async {
       final fixedNow = DateTime(2026, 9, 25, 12);
       final client = MockClient(
           (_) async => http.Response('{"url": "https://github.com/issue/1"}', 201));
@@ -679,11 +702,11 @@ void main() {
       expect(
         storage['feedback_last_submit_ms'],
         fixedNow.millisecondsSinceEpoch.toString(),
-        reason: 'recordSubmission must update last-submit timestamp on 201',
+        reason: 'the charge must update last-submit timestamp on 201',
       );
     });
 
-    test('calls recordSubmission when POST fails (503) and the item is queued', () async {
+    test('charges the rate limit when POST fails (503) and the item is queued', () async {
       final client = MockClient((_) async => http.Response('', 503));
 
       // Cooldown already expired.
@@ -1493,6 +1516,52 @@ void main() {
       expect(posts, 1, reason: 'the cooldown after the first POST must stop the drain');
       expect(box.length, 2, reason: 'items the limiter refused stay queued');
       expect(storage['feedback_last_submit_ms'], fixedNow.millisecondsSinceEpoch.toString());
+    });
+
+    test('a concurrent submit and flush admit only one POST past the limiter (#491)', () async {
+      final box = await Hive.openBox('feedback_worker_queue', encryptionCipher: _testCipher);
+      final queued = PendingFeedback(
+        id: 'race-queued',
+        type: 'bug',
+        message: 'queued',
+        screenshotB64: '',
+        appVersion: '1.0.0+1',
+        os: 'android',
+        device: 'test',
+        createdAt: DateTime.now(),
+      );
+      await box.put(queued.id, queued.toMap(_testKey));
+
+      var posts = 0;
+      final client = MockClient((_) async {
+        posts++;
+        return http.Response('{"url":"x"}', 201);
+      });
+      final fixedNow = DateTime(2026, 9, 25, 12);
+      final service = FeedbackService(
+        workerUrl: 'https://example.com/',
+        httpClient: client,
+        rateLimitService: _OverlapProbeRateLimiter(now: () => fixedNow),
+        cipher: _testCipher,
+        hmacKey: _testKey,
+        createTimer: (d, cb) => Timer(const Duration(days: 1), () {}),
+      );
+      addTearDown(service.dispose);
+
+      await Future.wait([
+        service.submit(
+          type: 'bug',
+          message: 'direct submission',
+          screenshotB64: '',
+          appVersion: '1.0.0+1',
+          os: 'android',
+          device: 'test',
+        ),
+        service.flushQueue(),
+      ]);
+
+      expect(posts, 1,
+          reason: 'submit and flush must not both pass on the same allowed state');
     });
 
     test('posts nothing when the rate limiter already refuses', () async {

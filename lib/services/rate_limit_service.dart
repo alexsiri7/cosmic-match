@@ -167,7 +167,7 @@ class RateLimitService {
         }),
       );
     } catch (e, stack) {
-      gameLogger.w('RateLimitService.recordSubmission: storage error',
+      gameLogger.w('RateLimitService._recordSubmission: storage error',
           error: e, stackTrace: stack);
     }
   }
