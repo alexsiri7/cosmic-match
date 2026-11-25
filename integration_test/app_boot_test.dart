@@ -20,14 +20,20 @@ void main() {
   });
 
   testWidgets('app cold-starts and home screen PLAY button is visible within 5 s', (tester) async {
+    final stopwatch = Stopwatch()..start();
     await app.main();
-    await tester.pump(const Duration(seconds: 5));
+
+    for (var i = 0; i < 50 && find.textContaining('PLAY').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
 
     // If we reach here without an exception, the app started successfully.
     // Verify the widget tree is non-empty (not just a blank error screen).
     expect(find.byType(app.CosmicMatchApp), findsOneWidget);
     // Stronger: verify the navigable home screen content is present.
     expect(find.textContaining('PLAY'), findsOneWidget,
+        reason: 'Home screen must render with PLAY button after cold start');
+    expect(stopwatch.elapsed, lessThan(const Duration(seconds: 5)),
         reason: 'Home screen must render with PLAY button after cold start');
   });
 }

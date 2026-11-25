@@ -117,4 +117,64 @@ void main() {
       expect(game.phase, GamePhase.idle);
     });
   });
+
+  // Mirrors the diagram in CLAUDE.md — copied, not imported from
+  // _validTransitions, so this test catches an undocumented change to the FSM.
+  const legalEdges = <(GamePhase, GamePhase)>[
+    (GamePhase.idle, GamePhase.swapping),
+    (GamePhase.swapping, GamePhase.matching),
+    (GamePhase.swapping, GamePhase.idle),
+    (GamePhase.matching, GamePhase.falling),
+    (GamePhase.falling, GamePhase.cascading),
+    (GamePhase.falling, GamePhase.idle),
+    (GamePhase.cascading, GamePhase.matching),
+  ];
+
+  const pathTo = <GamePhase, List<GamePhase>>{
+    GamePhase.idle: [],
+    GamePhase.swapping: [GamePhase.swapping],
+    GamePhase.matching: [GamePhase.swapping, GamePhase.matching],
+    GamePhase.falling: [GamePhase.swapping, GamePhase.matching, GamePhase.falling],
+    GamePhase.cascading: [
+      GamePhase.swapping,
+      GamePhase.matching,
+      GamePhase.falling,
+      GamePhase.cascading,
+    ],
+  };
+
+  group('Match3Game FSM every (from, to) pair', () {
+    for (final from in GamePhase.values) {
+      for (final to in GamePhase.values) {
+        final legal = legalEdges.contains((from, to));
+        test('$from → $to is ${legal ? "legal" : "illegal"}', () {
+          final game = Match3Game(progressService: null);
+          for (final step in pathTo[from]!) {
+            game.transitionTo(step);
+          }
+          if (legal) {
+            game.transitionTo(to);
+            expect(game.phase, to);
+          } else {
+            expect(() => game.transitionTo(to), throwsA(isA<AssertionError>()));
+            expect(game.phase, GamePhase.idle);
+          }
+        });
+      }
+    }
+  });
+
+  group('Match3Game resetToIdle', () {
+    for (final phase in GamePhase.values.where((p) => p != GamePhase.idle)) {
+      test('resetToIdle from $phase returns normally and sets idle', () {
+        final game = Match3Game(progressService: null);
+        for (final step in pathTo[phase]!) {
+          game.transitionTo(step);
+        }
+        expect(game.phase, phase);
+        game.resetToIdle();
+        expect(game.phase, GamePhase.idle);
+      });
+    }
+  });
 }

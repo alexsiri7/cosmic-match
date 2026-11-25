@@ -7,6 +7,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:hive_ce/hive_ce.dart';
 import 'package:cosmic_match/game/match3_game.dart';
 import 'package:cosmic_match/game/world/grid_world.dart';
+import 'package:cosmic_match/models/level_progress.dart';
 import 'package:cosmic_match/models/tile_type.dart';
 import 'package:cosmic_match/services/progress_service.dart';
 import 'package:cosmic_match/main.dart';
@@ -100,14 +101,17 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await tester.tapAt(screenB);
 
-    // Pump through full cascade: swapping → matching → falling → cascading → idle.
-    // 60 iterations × 100 ms = 6 s; >7× headroom over minimum cascade cycle (~820 ms).
-    for (int i = 0; i < 60; i++) {
+    // Poll through the full cascade: swapping → matching → falling → cascading
+    // → idle. Both conditions are needed — phase is already idle before the
+    // swap starts, so idle alone would pass immediately.
+    for (int i = 0; i < 150 &&
+            !(game.phase == GamePhase.idle && game.scoreNotifier.value.score > 0);
+        i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-
-    // Give _persistScore()'s async Hive write time to flush before asserting.
-    await tester.pump(const Duration(milliseconds: 500));
+    if (!(game.phase == GamePhase.idle && game.scoreNotifier.value.score > 0)) {
+      fail('cascade did not finish within 15 s; phase=${game.phase}');
+    }
 
     // Assert score increased.
     expect(game.scoreNotifier.value.score, greaterThan(0));
@@ -115,8 +119,12 @@ void main() {
     // Assert FSM returned to idle.
     expect(game.phase, GamePhase.idle);
 
-    // Assert persistence: reload progress and check bestScore.
-    final loaded = await progressService.load(1);
+    // Poll for _persistScore()'s async Hive write to flush before asserting.
+    LevelProgress loaded = await progressService.load(1);
+    for (int i = 0; i < 20 && loaded.bestScore == 0; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      loaded = await progressService.load(1);
+    }
     expect(loaded.bestScore, greaterThan(0));
   });
 }

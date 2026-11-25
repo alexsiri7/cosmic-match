@@ -165,7 +165,9 @@ class Fails(unittest.TestCase):
 
         def boom(p, side):
             raise OSError("api down")
-        self.assertTrue(check.evaluate([f("Cargo.toml", "modified", added("x"))], POLICY, boom))
+        probs = check.evaluate([f("Cargo.toml", "modified", added("x"))], POLICY, boom)
+        needle = "could not read the manifest (api down)"
+        self.assertTrue(probs and all(needle in p for p in probs), probs)
 
     def test_process_env_and_socket_code_in_added_lines(self):
         for path, line in [
