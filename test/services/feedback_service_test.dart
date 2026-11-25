@@ -11,6 +11,7 @@ import 'package:cosmic_match/core/crc_integrity.dart';
 import 'package:cosmic_match/models/feedback_result.dart';
 import 'package:cosmic_match/models/pending_feedback.dart';
 import 'package:cosmic_match/services/feedback_service.dart';
+import 'package:cosmic_match/services/feedback_worker_client.dart' show feedbackIssueNumber;
 import 'package:cosmic_match/services/rate_limit_service.dart';
 
 import 'throwing_storage.dart';
