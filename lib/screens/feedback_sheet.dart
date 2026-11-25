@@ -161,7 +161,9 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
     });
   }
 
-  // The TextField's maxLength keeps entry under the upper cap.
+  // Only the minimum gates Submit: TextField.maxLength counts grapheme clusters,
+  // not the UTF-16 units checkFeedbackMessage counts, so an over-long message is
+  // left for FeedbackService.submit to reject.
   bool get _canSubmit =>
       checkFeedbackMessage(_descController.text) != FeedbackMessageCheck.tooShort &&
       !_submitting &&
