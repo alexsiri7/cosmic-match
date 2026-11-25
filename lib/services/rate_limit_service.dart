@@ -60,10 +60,13 @@ class RateLimitService {
         final map = jsonDecode(windowJson) as Map<String, dynamic>;
         final windowStart = DateTime.tryParse(map['windowStart'] as String? ?? '');
         final storedCount = map['count'] as int?;
-        if (windowStart != null &&
-            storedCount != null &&
-            _now().difference(windowStart).inMinutes < 60) {
-          return (count: storedCount, windowStart: windowStart);
+        if (windowStart != null && storedCount != null) {
+          // A negative age means the clock was set back; treat the window as
+          // expired rather than live until real time catches up (#492).
+          final ageMinutes = _now().difference(windowStart).inMinutes;
+          if (ageMinutes >= 0 && ageMinutes < 60) {
+            return (count: storedCount, windowStart: windowStart);
+          }
         }
       } catch (e) {
         gameLogger.d('RateLimitService: malformed hour-window JSON — resetting', error: e);
@@ -89,7 +92,9 @@ class RateLimitService {
         final last = int.tryParse(lastMs);
         if (last != null) {
           final elapsedSeconds = (_now().millisecondsSinceEpoch - last) ~/ 1000;
-          if (elapsedSeconds < kFeedbackCooldownSeconds) {
+          // Negative after a clock rollback: no cooldown applies (#492).
+          if (elapsedSeconds >= 0 &&
+              elapsedSeconds < kFeedbackCooldownSeconds) {
             final remaining = kFeedbackCooldownSeconds - elapsedSeconds;
             return (
               allowed: false,

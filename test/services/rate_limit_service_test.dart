@@ -279,5 +279,48 @@ void main() {
       expect(status.allowed, isTrue);
       expect(status.hourlyRemaining, 1);
     });
+
+    test('checkStatus resets the hourly window after a clock rollback (#492)',
+        () async {
+      storage['feedback_last_submit_ms'] = fixedNow
+          .subtract(const Duration(seconds: kFeedbackCooldownSeconds + 1))
+          .millisecondsSinceEpoch
+          .toString();
+      storage['feedback_hour_window'] = jsonEncode({
+        'count': kFeedbackMaxPerHour,
+        'windowStart': fixedNow.add(const Duration(hours: 5)).toIso8601String(),
+      });
+
+      final status = await service.checkStatus();
+      expect(status.allowed, isTrue);
+      expect(status.hourlyRemaining, kFeedbackMaxPerHour);
+    });
+
+    test('tryAcquire starts a fresh window after a clock rollback (#492)',
+        () async {
+      storage['feedback_hour_window'] = jsonEncode({
+        'count': kFeedbackMaxPerHour,
+        'windowStart': fixedNow.add(const Duration(hours: 5)).toIso8601String(),
+      });
+
+      await service.tryAcquire();
+
+      final window =
+          jsonDecode(storage['feedback_hour_window']!) as Map<String, dynamic>;
+      expect(window['count'], 1);
+      expect(window['windowStart'], fixedNow.toIso8601String());
+    });
+
+    test('checkStatus applies no cooldown after a clock rollback (#492)',
+        () async {
+      storage['feedback_last_submit_ms'] = fixedNow
+          .add(const Duration(hours: 5))
+          .millisecondsSinceEpoch
+          .toString();
+
+      final status = await service.checkStatus();
+      expect(status.allowed, isTrue);
+      expect(status.cooldownSeconds, 0);
+    });
   });
 }
