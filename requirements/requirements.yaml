@@ -357,7 +357,7 @@ requirements:
       - "The sheet shows 'Try again in N seconds' and disables Submit while N > 0"
       - "Every POST to the worker is charged, including a failed direct POST whose item is queued and each offline-queue flush POST; a flush stops once the limiter refuses and leaves the remaining items queued (#306)"
       - "A submission's limit check and its charge are one step: overlapping submit and flush attempts cannot both pass on the same allowed state (#491)"
-      - "A clock set backward does not extend the hourly window or the cooldown: a negative elapsed time counts as expired, not live (#492)"
+      - "A clock set backward by a whole minute or more does not extend the hourly window, and one set backward by a whole second or more does not extend the cooldown: elapsed time is truncated toward zero, and a negative result counts as expired, not live (#492)"
 
   - id: CM-028
     title: Manual feedback-queue clearing
