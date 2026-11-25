@@ -99,13 +99,18 @@ A created response SHALL count as success even if its body cannot be read; a bad
 
 ### Requirement: Unsent feedback waits offline, briefly
 
-A report that fails retryably SHALL be kept in an encrypted, signed local queue of at most 20 reports, dropping the oldest when full. When connectivity returns, the system SHALL attempt to send the queued reports, one flush at a time, discarding any corrupt entry without stopping the rest, deleting each one that is sent, and stopping that flush at the first report that cannot be sent, to be retried later.
+A report that fails retryably SHALL be kept in an encrypted, signed local queue of at most 20 reports and about 10 MB in total, dropping the oldest when either limit would be exceeded. When connectivity returns, the system SHALL attempt to send the queued reports, one flush at a time, discarding any corrupt entry without stopping the rest, deleting each one that is sent, and stopping that flush at the first report that cannot be sent, to be retried later.
 
 #### Scenario: Back online
 - GIVEN three queued reports, one of them corrupt
 - WHEN connectivity returns
 - THEN the two valid reports are sent and removed
 - AND the corrupt one is discarded
+
+#### Scenario: Queue full by size
+- GIVEN queued reports whose screenshots total nearly 10 MB
+- WHEN another report with a large screenshot is queued
+- THEN the oldest reports are dropped until the queue fits within 10 MB
 
 ### Requirement: Stale queued reports expire
 

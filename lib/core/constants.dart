@@ -26,6 +26,11 @@ const int kMaxFeedbackMessageLength = 500;
 /// screenshot with room to spare while preventing resource exhaustion.
 const int kMaxScreenshotB64Bytes = 2 * 1024 * 1024; // 2 MB
 
+/// Upper bound on the approximate total size of the offline feedback queue
+/// (#495). The queue box is loaded whole when opened, so this bounds startup
+/// memory; the oldest items are evicted to stay under it.
+const int kMaxFeedbackQueueBytes = 10 * 1024 * 1024; // 10 MB
+
 /// Number of days after which feedback queue items are automatically
 /// expired on app startup. Limits retention of user-generated content
 /// in line with GDPR/CCPA data-minimisation principles.
