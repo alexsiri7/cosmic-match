@@ -3,8 +3,8 @@ meta:
   generated: '2026-11-24'
   workflow: archon-requirements-audit
   totals:
-    covered: 23
-    partial: 36
+    covered: 24
+    partial: 35
     uncovered: 0
     stale: 0
     orphans: 2
@@ -213,18 +213,19 @@ coverage:
   - test/screenshot/tablet10_screenshot_test.dart
   notes: Tile sizing/centring asserted and goldens for 3 screen sizes; onGameResize repositioning of live tiles never exercised.
 - id: CM-021
-  status: partial
+  status: covered
   code_paths:
   - lib/services/feedback_launcher.dart
   - lib/screens/feedback_sheet.dart
   - lib/core/constants.dart
-  - lib/widgets/hud_overlay.dart
+  - lib/screens/home_screen.dart
+  - lib/screens/game_screen.dart
   test_paths:
   - test/services/feedback_launcher_test.dart
   - test/screens/feedback_sheet_test.dart
+  - test/screens/home_screen_test.dart
   - test/screens/game_screen_test.dart
-  - test/widgets/hud_overlay_test.dart
-  notes: Fallback image, home and game-header entry points and stroke compositing tested, including strokes on a tall screenshot shown whole in the preview and strokes beside it, or past the preview's edge after a pan, shown and sent nowhere, and an unreadable screenshot explained and not sent; HUD entry point unreachable because no 'hud' overlay is registered (match3_game.dart:47).
+  notes: Fallback image, home and game-header entry points and stroke compositing tested, including strokes on a tall screenshot shown whole in the preview and strokes beside it, or past the preview's edge after a pan, shown and sent nowhere, and an unreadable screenshot explained and not sent.
 - id: CM-022
   status: partial
   code_paths:

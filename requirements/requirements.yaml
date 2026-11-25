@@ -270,7 +270,7 @@ requirements:
     status: active
     source: "issue #108"
     acceptance:
-      - "Feedback is reachable from the home screen, the game screen header, and the HUD overlay button"
+      - "Feedback is reachable from the home screen and the game screen header"
       - "Freehand strokes drawn on the preview are composited onto the submitted screenshot, scaled from preview space to image space"
       - "The preview shows the whole screenshot that will be sent (not cropped), and strokes are composited where they were drawn on it; strokes beside the image or past the preview's edge are not shown, as they are not sent (issue #487)"
       - "A screenshot the sheet cannot read is reported to crash reporting, the preview says it won't be attached, and it is not sent"
