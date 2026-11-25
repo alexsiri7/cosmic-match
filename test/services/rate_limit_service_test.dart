@@ -2,9 +2,17 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:cosmic_match/core/constants.dart';
+import 'package:cosmic_match/services/rate_limit_policy.dart';
 import 'package:cosmic_match/services/rate_limit_service.dart';
 
+import 'map_rate_limit_store.dart';
 import 'throwing_storage.dart';
+
+Matcher isAllowed(int hourlyRemaining) => isA<RateLimitAllowed>()
+    .having((d) => d.hourlyRemaining, 'hourlyRemaining', hourlyRemaining);
+
+Matcher isCoolingDown(int seconds) =>
+    isA<RateLimitCoolingDown>().having((d) => d.seconds, 'seconds', seconds);
 
 void main() {
   group('RateLimitService', () {
@@ -14,14 +22,12 @@ void main() {
 
     setUp(() {
       storage = {};
-      service = RateLimitService(testStorage: storage, now: () => fixedNow);
+      service = RateLimitService(store: MapRateLimitStore(storage), now: () => fixedNow);
     });
 
     test('checkStatus returns allowed when storage is empty', () async {
       final status = await service.checkStatus();
-      expect(status.allowed, isTrue);
-      expect(status.cooldownSeconds, 0);
-      expect(status.hourlyRemaining, kFeedbackMaxPerHour);
+      expect(status, isAllowed(kFeedbackMaxPerHour));
     });
 
     test('checkStatus returns not-allowed when within cooldown window',
@@ -33,8 +39,7 @@ void main() {
           .toString();
 
       final status = await service.checkStatus();
-      expect(status.allowed, isFalse);
-      expect(status.cooldownSeconds, 20);
+      expect(status, isCoolingDown(20));
     });
 
     test('checkStatus returns allowed when cooldown has elapsed', () async {
@@ -44,8 +49,7 @@ void main() {
           .toString();
 
       final status = await service.checkStatus();
-      expect(status.allowed, isTrue);
-      expect(status.cooldownSeconds, 0);
+      expect(status, isA<RateLimitAllowed>());
     });
 
     test('checkStatus cooldownSeconds is the correct remaining value',
@@ -56,7 +60,7 @@ void main() {
 
       final status = await service.checkStatus();
       // 10 seconds remaining (30 - 20).
-      expect(status.cooldownSeconds, 10);
+      expect(status, isCoolingDown(10));
     });
 
     test('checkStatus returns not-allowed when hourly cap reached', () async {
@@ -74,9 +78,11 @@ void main() {
       });
 
       final status = await service.checkStatus();
-      expect(status.allowed, isFalse);
-      expect(status.cooldownSeconds, 0);
-      expect(status.hourlyRemaining, 0);
+      expect(
+        status,
+        isA<RateLimitHourlyCapReached>().having((d) => d.windowStart,
+            'windowStart', fixedNow.subtract(const Duration(minutes: 30))),
+      );
     });
 
     test('checkStatus returns allowed after hourly window resets', () async {
@@ -94,8 +100,7 @@ void main() {
       });
 
       final status = await service.checkStatus();
-      expect(status.allowed, isTrue);
-      expect(status.hourlyRemaining, kFeedbackMaxPerHour);
+      expect(status, isAllowed(kFeedbackMaxPerHour));
     });
 
     test('tryAcquire records the submission when allowed', () async {
@@ -207,17 +212,15 @@ void main() {
 
     test('checkStatus fails open when storage read throws', () async {
       final throwingService =
-          RateLimitService(testStorage: ThrowingStorage(), now: () => fixedNow);
+          RateLimitService(store: MapRateLimitStore(ThrowingStorage()), now: () => fixedNow);
 
       final status = await throwingService.checkStatus();
-      expect(status.allowed, isTrue);
-      expect(status.cooldownSeconds, 0);
-      expect(status.hourlyRemaining, kFeedbackMaxPerHour);
+      expect(status, isAllowed(kFeedbackMaxPerHour));
     });
 
     test('tryAcquire fails open when storage throws', () async {
       final throwingService =
-          RateLimitService(testStorage: ThrowingStorage(), now: () => fixedNow);
+          RateLimitService(store: MapRateLimitStore(ThrowingStorage()), now: () => fixedNow);
 
       final status = await throwingService.tryAcquire();
       expect(status.allowed, isTrue);
@@ -231,8 +234,7 @@ void main() {
           .toString();
 
       final status = await service.checkStatus();
-      expect(status.allowed, isTrue);
-      expect(status.cooldownSeconds, 0);
+      expect(status, isA<RateLimitAllowed>());
     });
 
     test('checkStatus blocked with 1 second remaining just under the cooldown',
@@ -243,8 +245,7 @@ void main() {
           .toString();
 
       final status = await service.checkStatus();
-      expect(status.allowed, isFalse);
-      expect(status.cooldownSeconds, 1);
+      expect(status, isCoolingDown(1));
     });
 
     test('checkStatus hourly window exactly 60 minutes old is reset', () async {
@@ -259,8 +260,7 @@ void main() {
       });
 
       final status = await service.checkStatus();
-      expect(status.allowed, isTrue);
-      expect(status.hourlyRemaining, kFeedbackMaxPerHour);
+      expect(status, isAllowed(kFeedbackMaxPerHour));
     });
 
     test('checkStatus one submission below the hourly cap is still allowed',
@@ -276,8 +276,7 @@ void main() {
       });
 
       final status = await service.checkStatus();
-      expect(status.allowed, isTrue);
-      expect(status.hourlyRemaining, 1);
+      expect(status, isAllowed(1));
     });
 
     test('checkStatus resets the hourly window after a clock rollback (#492)',
@@ -292,8 +291,7 @@ void main() {
       });
 
       final status = await service.checkStatus();
-      expect(status.allowed, isTrue);
-      expect(status.hourlyRemaining, kFeedbackMaxPerHour);
+      expect(status, isAllowed(kFeedbackMaxPerHour));
     });
 
     test('tryAcquire starts a fresh window after a clock rollback (#492)',
@@ -319,8 +317,7 @@ void main() {
           .toString();
 
       final status = await service.checkStatus();
-      expect(status.allowed, isTrue);
-      expect(status.cooldownSeconds, 0);
+      expect(status, isA<RateLimitAllowed>());
     });
   });
 }

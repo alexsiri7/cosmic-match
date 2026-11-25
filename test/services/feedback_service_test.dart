@@ -14,8 +14,10 @@ import 'package:cosmic_match/services/feedback_queue.dart';
 import 'package:cosmic_match/services/feedback_service.dart';
 import 'package:cosmic_match/services/feedback_worker_client.dart' show feedbackIssueNumber;
 import 'package:cosmic_match/services/key_service.dart';
+import 'package:cosmic_match/services/rate_limit_policy.dart';
 import 'package:cosmic_match/services/rate_limit_service.dart';
 
+import 'map_rate_limit_store.dart';
 import 'throwing_storage.dart';
 
 final _testKey = List<int>.generate(32, (i) => i);
@@ -26,13 +28,13 @@ final _testQueue = FeedbackQueue(StorageKeys.of(_testCipher, _testKey));
 /// timeout passes), so a check and charge split into separate calls would let
 /// both callers read the same "allowed" state.
 class _OverlapProbeRateLimiter extends RateLimitService {
-  _OverlapProbeRateLimiter({required super.now}) : super(testStorage: {});
+  _OverlapProbeRateLimiter({required super.now}) : super(store: MapRateLimitStore());
 
   final _secondCheck = Completer<void>();
   var _checks = 0;
 
   @override
-  Future<RateLimitStatus> checkStatus() async {
+  Future<RateLimitDecision> checkStatus() async {
     if (++_checks == 1) {
       await Future.any([
         _secondCheck.future,
@@ -603,7 +605,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/feedback',
         httpClient: client,
-        rateLimitService: RateLimitService(testStorage: storage),
+        rateLimitService: RateLimitService(store: MapRateLimitStore(storage)),
       );
 
       final result = await service.submit(
@@ -697,7 +699,7 @@ void main() {
         workerUrl: 'https://example.com/feedback',
         httpClient: client,
         rateLimitService:
-            RateLimitService(testStorage: storage, now: () => fixedNow),
+            RateLimitService(store: MapRateLimitStore(storage), now: () => fixedNow),
       );
 
       final result = await service.submit(
@@ -724,7 +726,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/feedback',
         httpClient: client,
-        rateLimitService: RateLimitService(testStorage: ThrowingStorage()),
+        rateLimitService: RateLimitService(store: MapRateLimitStore(ThrowingStorage())),
       );
 
       await service.submit(
@@ -756,7 +758,7 @@ void main() {
         workerUrl: 'https://example.com/feedback',
         httpClient: client,
         rateLimitService:
-            RateLimitService(testStorage: storage, now: () => fixedNow),
+            RateLimitService(store: MapRateLimitStore(storage), now: () => fixedNow),
       );
 
       await service.submit(
@@ -791,7 +793,7 @@ void main() {
         workerUrl: 'https://example.com/feedback',
         httpClient: client,
         rateLimitService:
-            RateLimitService(testStorage: storage, now: () => fixedNow),
+            RateLimitService(store: MapRateLimitStore(storage), now: () => fixedNow),
         queue: _testQueue,
       );
 
@@ -1130,7 +1132,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         rateLimitService:
-            RateLimitService(testStorage: storage, now: () => fixedNow),
+            RateLimitService(store: MapRateLimitStore(storage), now: () => fixedNow),
       );
       final secs = await service.remainingCooldownSeconds();
       expect(secs, kFeedbackCooldownSeconds - 5);
@@ -1556,7 +1558,7 @@ void main() {
         workerUrl: 'https://example.com/',
         httpClient: client,
         rateLimitService:
-            RateLimitService(testStorage: storage, now: () => fixedNow),
+            RateLimitService(store: MapRateLimitStore(storage), now: () => fixedNow),
         queue: _testQueue,
         createTimer: (d, cb) => Timer(const Duration(days: 1), () {}),
       );
@@ -1638,12 +1640,12 @@ void main() {
         workerUrl: 'https://example.com/',
         httpClient: client,
         rateLimitService: RateLimitService(
-          testStorage: {
+          store: MapRateLimitStore({
             'feedback_hour_window': jsonEncode({
               'count': kFeedbackMaxPerHour,
               'windowStart': fixedNow.toIso8601String(),
             }),
-          },
+          }),
           now: () => fixedNow,
         ),
         queue: _testQueue,
@@ -1691,7 +1693,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: client,
-        rateLimitService: RateLimitService(testStorage: storage, now: () => now),
+        rateLimitService: RateLimitService(store: MapRateLimitStore(storage), now: () => now),
         queue: _testQueue,
         createTimer: (d, cb) {
           scheduled.add((d, cb));
@@ -1730,7 +1732,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: client,
-        rateLimitService: RateLimitService(testStorage: {}, now: () => fixedNow),
+        rateLimitService: RateLimitService(store: MapRateLimitStore({}), now: () => fixedNow),
         queue: _testQueue,
         createTimer: (d, cb) => Timer(const Duration(days: 1), () {}),
         now: () => fixedNow,
@@ -1859,7 +1861,7 @@ void main() {
       final r = retryService(
         () => http.Response('{"url":"x"}', 201),
         now: () => now,
-        rateLimitService: RateLimitService(testStorage: storage, now: () => now),
+        rateLimitService: RateLimitService(store: MapRateLimitStore(storage), now: () => now),
       );
 
       await r.service.flushQueue();

@@ -66,7 +66,10 @@ lib/
                   #     reply as a sealed WorkerResponse (Accepted/Rejected/Retryable/Unreachable)
                   #   feedback_policy.dart — pure message/screenshot validation (shared with FeedbackSheet),
                   #     retry backoff and Retry-After parsing
-                  #   RateLimitService — per-device feedback rate limiter (30 s cooldown, 5/hour cap) backed by FlutterSecureStorage; fails open on storage error (SEC-RPT-008)
+                  #   rate_limit_policy.dart — pure feedback rate-limit rules (30 s cooldown, 5/hour cap;
+                  #     SEC-RPT-008): sealed RateLimitDecision (Allowed/CoolingDown/HourlyCapReached)
+                  #   RateLimitService — loads/saves the limiter state through a RateLimitStore
+                  #     (FlutterSecureStorage in production) and applies the policy; fails open on storage error
   widgets/        # Flutter overlay widgets (HudOverlay — driven by Match3Game.scoreNotifier)
 test/             # Unit tests mirror lib/ structure
 ```

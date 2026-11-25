@@ -12,6 +12,7 @@ import '../models/pending_feedback.dart';
 import 'feedback_policy.dart';
 import 'feedback_queue.dart';
 import 'feedback_worker_client.dart';
+import 'rate_limit_policy.dart';
 import 'rate_limit_service.dart';
 
 class FeedbackService {
@@ -186,16 +187,13 @@ class FeedbackService {
 
   /// Returns the limiter's refusal, or null when the POST may proceed and has
   /// been charged to the limiter.
-  Future<RateLimitStatus?> _rateLimitRefusal(String opLabel) async {
+  Future<RateLimitDecision?> _rateLimitRefusal(String opLabel) async {
     final rl = _rateLimitService;
     if (rl == null) return null;
-    final status = await rl.tryAcquire();
-    if (status.allowed) return null;
-    gameLogger.w(
-      'FeedbackService.$opLabel: rate-limited — '
-      'cooldown=${status.cooldownSeconds}s hourlyRemaining=${status.hourlyRemaining}',
-    );
-    return status;
+    final decision = await rl.tryAcquire();
+    if (decision.allowed) return null;
+    gameLogger.w('FeedbackService.$opLabel: rate-limited — $decision');
+    return decision;
   }
 
   /// Seconds until a submission is allowed again (cooldown or hourly cap;
@@ -248,7 +246,9 @@ class FeedbackService {
   ) async {
     final refusal = await _rateLimitRefusal('flushQueue');
     if (refusal != null) {
-      _scheduleRetryFlush(refusal.cooldownSeconds);
+      if (refusal case RateLimitCoolingDown(:final seconds)) {
+        _scheduleRetryFlush(seconds);
+      }
       return false;
     }
     switch (await worker.post(item)) {
@@ -274,7 +274,6 @@ class FeedbackService {
   }
 
   void _scheduleRetryFlush(int cooldownSeconds) {
-    if (cooldownSeconds <= 0) return;
     _retryFlushTimer?.cancel();
     _retryFlushTimer = _createTimer(Duration(seconds: cooldownSeconds), flushQueue);
   }
