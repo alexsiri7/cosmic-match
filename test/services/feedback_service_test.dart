@@ -558,6 +558,10 @@ void main() {
       final messages = box.values.map((v) => (v as Map)['message']).toSet();
       expect(messages, contains('large msg ${submitted - 1}'));
       expect(messages, isNot(contains('large msg 0')));
+      expect(
+        File(box.path!).lengthSync(),
+        lessThan(kMaxFeedbackQueueBytes + kMaxScreenshotB64Bytes),
+      );
     });
 
     test('compacts the box file after queued items are sent', () async {
