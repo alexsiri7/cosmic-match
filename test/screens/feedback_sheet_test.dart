@@ -848,6 +848,27 @@ void main() {
       await tester.pump();
     }
 
+    testWidgets('a stroke drawn on the screenshot shows in the preview',
+        (tester) async {
+      final blackPng =
+          (await tester.runAsync(() => _solidBlackPng(100, 100)))!;
+      await openSheet(
+        tester,
+        screenshotBytes: blackPng,
+        onSubmit: ({
+          required String type,
+          required String message,
+          required String screenshotB64,
+          required bool includeDevice,
+        }) async =>
+            _sentResult,
+      );
+      final preview = tester.getRect(find.byType(Image));
+      await dragHorizontally(tester, preview.center, 100);
+
+      expect(anyRed(await shownPixels(tester, preview)), isTrue);
+    });
+
     testWidgets(
         'a stroke drawn beside the shown screenshot appears neither in the '
         'preview nor in the sent image', (tester) async {
