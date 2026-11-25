@@ -60,6 +60,8 @@ lib/
                   # Navigation: _Screen enum + _buildScreen() in main.dart
   services/       # Hive persistence (ProgressService) and key management (KeyService)
                   #   FeedbackService — orchestrates submit/offline queue (connectivity-triggered flush)
+                  #   FeedbackQueue — the encrypted, HMAC-verified Hive box of queued feedback: the one
+                  #     place invalid rows are rejected; size/byte cap on add, TTL expiry sweep
                   #   FeedbackWorkerClient — encodes, signs, POSTs to the Cloudflare Worker; classifies the
                   #     reply as a sealed WorkerResponse (Accepted/Rejected/Retryable/Unreachable)
                   #   feedback_policy.dart — pure message/screenshot validation (shared with FeedbackSheet),
@@ -98,17 +100,17 @@ Detection passes run in strict priority order. **Do NOT reorder**:
 Tiles consumed by a higher-priority pass are added to the `claimed` set and skipped by
 lower-priority passes, preventing double-counting.
 
-### HMAC-SHA256 Persistence Contract (`lib/models/level_progress.dart`, `lib/services/progress_service.dart`; `lib/models/pending_feedback.dart`, `lib/services/feedback_service.dart`)
+### HMAC-SHA256 Persistence Contract (`lib/models/level_progress.dart`, `lib/services/progress_service.dart`; `lib/models/pending_feedback.dart`, `lib/services/feedback_queue.dart`)
 
 Any Hive-backed model must include an `hmac` field in its `toMap(hmacKey)` output, computed
 over all other fields using a key-sorted canonical representation (`canonicalizeMap()`) and
-signed with HMAC-SHA256 using the device-local key from `KeyService`. The corresponding
-service's `_isValid()` must reject any map with a missing or mismatched signature. When the
+signed with HMAC-SHA256 using the device-local key from `KeyService`. The class that reads
+the box must reject any map with a missing or mismatched signature. When the
 HMAC key or the cipher is unavailable, the box is never opened: saves are skipped and loads
 return initial values (fail-safe).
 
 - `LevelProgress.toMap()` / `ProgressService._isValid()` — resets to `LevelProgress.initial()` on tamper
-- `PendingFeedback.toMap()` / `FeedbackService._isValid()` — drops the invalid worker-queue entry on tamper
+- `PendingFeedback.toMap()` / `FeedbackQueue._readValid()` — drops the invalid worker-queue entry on tamper
 
 When adding new fields to either model:
 - Include them in `toMap()` before computing the HMAC
@@ -117,9 +119,10 @@ When adding new fields to either model:
 Do not reintroduce plain CRC32: it was replaced in #201 because it is forgeable (see CM-016 in
 `requirements/requirements.yaml`).
 
-**Cipher invariant**: `ProgressService` and `FeedbackService` both accept an optional
-`HiveAesCipher` (SEC-004). A box opened with a cipher cannot later be opened without one
-(and vice-versa): Hive's crash recovery truncates it. Both services therefore pair the cipher
+**Cipher invariant**: `ProgressService` and `FeedbackQueue` both take an optional
+`HiveAesCipher` (SEC-004; `FeedbackQueue` via its `StorageKeys`). A box opened with a cipher
+cannot later be opened without one (and vice-versa): Hive's crash recovery truncates it. Both
+therefore pair the cipher
 and HMAC key via `StorageKeys.of()` (`lib/services/key_service.dart`) and never open their box
 unless both are available (#317). For V1 there are no existing users, so this is safe. In
 future migrations, ensure the cipher parameter is consistent across all instantiation sites.

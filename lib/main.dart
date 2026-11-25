@@ -12,6 +12,7 @@ import 'game/theme/cosmic_theme.dart';
 import 'screens/game_screen.dart';
 import 'screens/home_screen.dart';
 import 'services/feedback_launcher.dart';
+import 'services/feedback_queue.dart';
 import 'services/feedback_service.dart';
 import 'services/rate_limit_service.dart';
 import 'services/in_app_update_service.dart';
@@ -43,8 +44,7 @@ Future<void> main() async {
     workerUrl: feedbackWorkerUrl,
     workerHmacSecret: feedbackHmacSecret,
     rateLimitService: rateLimitService,
-    cipher: cipher,
-    hmacKey: hmacKey,
+    queue: FeedbackQueue(StorageKeys.of(cipher, hmacKey)),
   );
   await feedbackService.expireOldItems(kFeedbackQueueTtlDays);
   feedbackService.listenConnectivity();
