@@ -1636,6 +1636,7 @@ void main() {
         return http.Response('{"url":"x"}', 201);
       });
       final fixedNow = DateTime(2026, 9, 25, 12);
+      final scheduled = <Duration>[];
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: client,
@@ -1649,13 +1650,20 @@ void main() {
           now: () => fixedNow,
         ),
         queue: _testQueue,
+        createTimer: (d, cb) {
+          scheduled.add(d);
+          return Timer(const Duration(days: 1), () {});
+        },
+        now: () => fixedNow,
       );
+      addTearDown(service.dispose);
 
       await service.flushQueue();
 
       expect(posted, isFalse);
       expect(box.length, 1);
-      // The hourly cap gives no expiry time; the next connectivity event retries.
+      expect(scheduled, isEmpty,
+          reason: 'an hourly-cap refusal waits for the next connectivity event, not a timer');
     });
 
     Future<void> queueItems(Box box, int n) async {
