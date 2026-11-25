@@ -148,6 +148,7 @@ coverage:
   - lib/models/pending_feedback.dart
   - lib/services/progress_service.dart
   - lib/services/feedback_service.dart
+  - lib/services/feedback_queue.dart
   test_paths:
   - test/core/crc_integrity_test.dart
   - test/services/progress_service_test.dart
@@ -161,6 +162,7 @@ coverage:
   - lib/services/key_service.dart
   - lib/services/progress_service.dart
   - lib/services/feedback_service.dart
+  - lib/services/feedback_queue.dart
   - lib/main.dart
   test_paths:
   - test/services/key_service_test.dart
@@ -253,6 +255,7 @@ coverage:
   status: partial
   code_paths:
   - lib/services/feedback_service.dart
+  - lib/services/feedback_queue.dart
   - lib/models/pending_feedback.dart
   test_paths:
   - test/services/feedback_service_test.dart
@@ -262,6 +265,7 @@ coverage:
   status: partial
   code_paths:
   - lib/services/feedback_service.dart
+  - lib/services/feedback_queue.dart
   - lib/main.dart
   - lib/core/constants.dart
   test_paths:
@@ -284,6 +288,7 @@ coverage:
   - lib/screens/home_screen.dart
   - lib/main.dart
   - lib/services/feedback_service.dart
+  - lib/services/feedback_queue.dart
   test_paths:
   - test/screens/home_screen_test.dart
   - test/main_test.dart

@@ -10,14 +10,17 @@ import 'package:cosmic_match/core/constants.dart';
 import 'package:cosmic_match/core/crc_integrity.dart';
 import 'package:cosmic_match/models/feedback_result.dart';
 import 'package:cosmic_match/models/pending_feedback.dart';
+import 'package:cosmic_match/services/feedback_queue.dart';
 import 'package:cosmic_match/services/feedback_service.dart';
 import 'package:cosmic_match/services/feedback_worker_client.dart' show feedbackIssueNumber;
+import 'package:cosmic_match/services/key_service.dart';
 import 'package:cosmic_match/services/rate_limit_service.dart';
 
 import 'throwing_storage.dart';
 
 final _testKey = List<int>.generate(32, (i) => i);
 final _testCipher = HiveAesCipher(List<int>.generate(32, (i) => i + 100));
+final _testQueue = FeedbackQueue(StorageKeys.of(_testCipher, _testKey));
 
 /// Holds the first [checkStatus] open until a second one starts (or a short
 /// timeout passes), so a check and charge split into separate calls would let
@@ -274,8 +277,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/feedback',
         httpClient: client,
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
       );
 
       final result = await service.submit(
@@ -307,8 +309,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/feedback',
         httpClient: MockClient((_) async => http.Response('', 503)),
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
         createTimer: (d, cb) {
           scheduled.add(d);
           return Timer(const Duration(days: 1), () {});
@@ -335,8 +336,7 @@ void main() {
         httpClient: MockClient(
           (_) async => http.Response('', 429, headers: {'retry-after': '3600'}),
         ),
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
         createTimer: (d, cb) {
           scheduled.add(d);
           return Timer(const Duration(days: 1), () {});
@@ -359,8 +359,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/feedback',
         httpClient: MockClient((_) async => throw const SocketException('offline')),
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
         createTimer: (d, cb) {
           scheduled.add(d);
           return Timer(const Duration(days: 1), () {});
@@ -405,8 +404,7 @@ void main() {
         final service = FeedbackService(
           workerUrl: 'https://example.com/feedback',
           httpClient: client,
-          cipher: _testCipher,
-          hmacKey: _testKey,
+          queue: _testQueue,
         );
 
         final result = await service.submit(
@@ -458,8 +456,7 @@ void main() {
         final service = FeedbackService(
           workerUrl: url,
           httpClient: client,
-          hmacKey: _testKey,
-          cipher: _testCipher,
+          queue: _testQueue,
         );
 
         final result = await service.submit(
@@ -484,8 +481,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/feedback',
         httpClient: client,
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
         now: () => now,
       );
 
@@ -531,8 +527,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/feedback',
         httpClient: client,
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
         now: () => now,
       );
       final screenshot = 'A' * kMaxScreenshotB64Bytes;
@@ -574,8 +569,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/feedback',
         httpClient: client,
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
       );
       final screenshot = 'A' * kMaxScreenshotB64Bytes;
 
@@ -798,8 +792,7 @@ void main() {
         httpClient: client,
         rateLimitService:
             RateLimitService(testStorage: storage, now: () => fixedNow),
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
       );
 
       await service.submit(
@@ -830,8 +823,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://worker.test',
         httpClient: client,
-        hmacKey: _testKey,
-        cipher: _testCipher,
+        queue: _testQueue,
       );
       final result = await service.submit(
         type: 'bug',
@@ -857,8 +849,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://worker.test',
         httpClient: client,
-        hmacKey: _testKey,
-        cipher: _testCipher,
+        queue: _testQueue,
       );
 
       await service.submit(
@@ -883,8 +874,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://worker.test',
         httpClient: client,
-        hmacKey: _testKey,
-        cipher: _testCipher,
+        queue: _testQueue,
       );
       final oversized = 'A' * (kMaxScreenshotB64Bytes + 1);
       await service.submit(
@@ -912,8 +902,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://worker.test',
         httpClient: client,
-        hmacKey: _testKey,
-        cipher: _testCipher,
+        queue: _testQueue,
       );
       final atLimit = 'A' * kMaxScreenshotB64Bytes; // exactly at limit
       await service.submit(
@@ -1091,8 +1080,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/feedback',
         httpClient: MockClient((_) async => http.Response('', 503)),
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
         createTimer: (d, cb) => fake = _FakeTimer(),
       );
 
@@ -1108,8 +1096,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/feedback',
         httpClient: MockClient((_) async => http.Response('', 503)),
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
         createTimer: (d, cb) {
           final fake = _FakeTimer();
           fakes.add(fake);
@@ -1188,8 +1175,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'http://worker.test',
         httpClient: client,
-        hmacKey: _testKey,
-        cipher: _testCipher,
+        queue: _testQueue,
       );
       await service.flushQueue();
 
@@ -1216,8 +1202,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: client,
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
       );
 
       await service.flushQueue();
@@ -1242,8 +1227,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: client,
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
       );
 
       await service.flushQueue();
@@ -1272,8 +1256,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: client,
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
         workerHmacSecret: 'test-secret',
       );
 
@@ -1306,8 +1289,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: client,
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
         workerHmacSecret: 'test-secret',
         createTimer: (d, cb) => Timer(const Duration(days: 1), () {}),
         now: () => now,
@@ -1361,8 +1343,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: client,
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
       );
 
       await service.flushQueue();
@@ -1391,8 +1372,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: client,
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
       );
 
       await service.flushQueue();
@@ -1422,8 +1402,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: client,
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
       );
 
       await service.flushQueue();
@@ -1433,14 +1412,13 @@ void main() {
     });
 
     test('data written with cipher is not accessible without one (SEC-RPT-005 encryption-at-rest guard)', () async {
-      // Guard: if cipher were silently dropped from _openBox(), Hive would store
+      // Guard: if cipher were silently dropped from FeedbackQueue, Hive would store
       // data in plaintext and this test would fail — catching the regression.
       final client = MockClient((_) async => http.Response('', 503));
       final service = FeedbackService(
         workerUrl: 'https://example.com/feedback',
         httpClient: client,
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
       );
       await service.submit(
         type: 'bug',
@@ -1469,8 +1447,7 @@ void main() {
       await FeedbackService(
         workerUrl: 'https://example.com/feedback',
         httpClient: MockClient((_) async => http.Response('', 503)),
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
       ).submit(
         type: 'bug',
         message: 'queued before the cipher went missing',
@@ -1488,7 +1465,7 @@ void main() {
           posts++;
           return http.Response('{"url":"x"}', 201);
         }),
-        hmacKey: _testKey,
+        queue: FeedbackQueue(StorageKeys.of(null, _testKey)),
       );
       await mismatched.flushQueue();
       await mismatched.expireOldItems(0);
@@ -1540,8 +1517,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: client,
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
       );
 
       await service.flushQueue();
@@ -1581,8 +1557,7 @@ void main() {
         httpClient: client,
         rateLimitService:
             RateLimitService(testStorage: storage, now: () => fixedNow),
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
         createTimer: (d, cb) => Timer(const Duration(days: 1), () {}),
       );
       addTearDown(service.dispose);
@@ -1618,8 +1593,7 @@ void main() {
         workerUrl: 'https://example.com/',
         httpClient: client,
         rateLimitService: _OverlapProbeRateLimiter(now: () => fixedNow),
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
         createTimer: (d, cb) => Timer(const Duration(days: 1), () {}),
       );
       addTearDown(service.dispose);
@@ -1672,8 +1646,7 @@ void main() {
           },
           now: () => fixedNow,
         ),
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
       );
 
       await service.flushQueue();
@@ -1719,8 +1692,7 @@ void main() {
         workerUrl: 'https://example.com/',
         httpClient: client,
         rateLimitService: RateLimitService(testStorage: storage, now: () => now),
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
         createTimer: (d, cb) {
           scheduled.add((d, cb));
           return Timer(const Duration(days: 1), () {});
@@ -1759,8 +1731,7 @@ void main() {
         workerUrl: 'https://example.com/',
         httpClient: client,
         rateLimitService: RateLimitService(testStorage: {}, now: () => fixedNow),
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
         createTimer: (d, cb) => Timer(const Duration(days: 1), () {}),
         now: () => fixedNow,
       );
@@ -1789,8 +1760,7 @@ void main() {
           return respond();
         }),
         rateLimitService: rateLimitService,
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
         createTimer: (d, cb) {
           scheduled.add(d);
           return Timer(const Duration(days: 1), () {});
@@ -1942,8 +1912,7 @@ void main() {
           bodies.add(request.body);
           return http.Response('{"url":"x"}', 201);
         }),
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
         now: () => now,
       );
       addTearDown(service.dispose);
@@ -2030,8 +1999,7 @@ void main() {
           await gate.future;
           return http.Response('{"url":"x"}', 201);
         }),
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
         now: () => DateTime(2026, 9, 25, 12),
       );
 
@@ -2118,8 +2086,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: neverCalled,
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
       );
 
       await service.expireOldItems(kFeedbackQueueTtlDays);
@@ -2146,8 +2113,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: neverCalled,
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
       );
 
       await service.expireOldItems(kFeedbackQueueTtlDays);
@@ -2185,8 +2151,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: neverCalled,
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
       );
 
       await service.expireOldItems(kFeedbackQueueTtlDays);
@@ -2212,8 +2177,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: neverCalled,
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
       );
 
       await service.expireOldItems(kFeedbackQueueTtlDays);
@@ -2238,8 +2202,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: neverCalled,
-        cipher: _testCipher,
-        // hmacKey: null
+        queue: FeedbackQueue(StorageKeys.of(_testCipher, null)),
       );
 
       await service.expireOldItems(kFeedbackQueueTtlDays);
@@ -2284,8 +2247,7 @@ void main() {
 
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
       );
 
       final result = await service.clearQueue();
@@ -2297,8 +2259,7 @@ void main() {
     test('returns true on an empty queue', () async {
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
       );
 
       final result = await service.clearQueue();
@@ -2311,8 +2272,7 @@ void main() {
     test('queue remains usable after clear', () async {
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
       );
       await service.clearQueue();
 
@@ -2320,8 +2280,7 @@ void main() {
       final submittingService = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: client,
-        cipher: _testCipher,
-        hmacKey: _testKey,
+        queue: _testQueue,
       );
       await submittingService.submit(
         type: 'bug',
@@ -2350,9 +2309,9 @@ void main() {
       await tempDir.delete(recursive: true);
     });
 
-    test('_enqueue with null hmacKey skips persist — flushQueue sees nothing', () async {
+    test('a null hmacKey skips persist — flushQueue sees nothing', () async {
       // Simulates secure storage failure: FeedbackService constructed with hmacKey: null.
-      // submit() will try to POST; on failure it calls _enqueue, which must be a no-op.
+      // submit() will try to POST; on failure it queues the item, which must be a no-op.
       final client = MockClient((_) async => throw Exception('network error'));
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
@@ -2372,7 +2331,7 @@ void main() {
           reason: 'nothing was stored, so it must not be reported as queued');
       final box = await Hive.openBox('feedback_worker_queue');
       expect(box.length, 0,
-          reason: '_enqueue must skip write when hmacKey is null');
+          reason: 'the queue must skip write when hmacKey is null');
     });
 
     test('with hmacKey but no cipher nothing is written and the encrypted queue survives (#317)',
@@ -2395,7 +2354,7 @@ void main() {
       final service = FeedbackService(
         workerUrl: 'https://example.com/',
         httpClient: MockClient((_) async => throw Exception('network error')),
-        hmacKey: _testKey,
+        queue: FeedbackQueue(StorageKeys.of(null, _testKey)),
       );
       await service.submit(
         type: 'bug',
