@@ -10,6 +10,7 @@ import '../core/constants.dart';
 import '../core/logger.dart';
 import '../game/theme/cosmic_theme.dart';
 import '../models/feedback_result.dart';
+import '../services/feedback_policy.dart';
 
 /// Shows the feedback bottom sheet. When the user taps Submit, [onSubmit] is
 /// called with the selected type, description, annotated screenshot, and
@@ -160,8 +161,9 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
     });
   }
 
+  // The TextField's maxLength keeps entry under the upper cap.
   bool get _canSubmit =>
-      _descController.text.trim().length >= kMinFeedbackMessageLength &&
+      checkFeedbackMessage(_descController.text) != FeedbackMessageCheck.tooShort &&
       !_submitting &&
       _cooldownSeconds == 0 &&
       _privacyAccepted;
@@ -315,7 +317,7 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
 
     if (byteData == null) return '';
     final encoded = base64Encode(byteData.buffer.asUint8List());
-    if (encoded.length > kMaxScreenshotB64Bytes) {
+    if (!screenshotFits(encoded)) {
       gameLogger.w(
         '_renderAnnotatedScreenshot: screenshot exceeds ${kMaxScreenshotB64Bytes}B '
         '(actual=${encoded.length}) — omitting screenshot',

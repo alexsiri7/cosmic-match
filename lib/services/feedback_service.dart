@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io' show HttpDate, HttpException;
 import 'dart:math' show Random;
 
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -13,20 +11,10 @@ import '../core/crc_integrity.dart';
 import '../core/logger.dart';
 import '../models/feedback_result.dart';
 import '../models/pending_feedback.dart';
+import 'feedback_policy.dart';
+import 'feedback_worker_client.dart';
 import 'key_service.dart';
 import 'rate_limit_service.dart';
-
-/// The issue number in [url] when it names an issue in [kFeedbackIssuesRepo],
-/// else null. The worker supplies the URL, so only a number in the expected
-/// shape is kept and nothing else from the response reaches the user.
-@visibleForTesting
-int? feedbackIssueNumber(String? url) {
-  if (url == null) return null;
-  final match = RegExp(
-    '^https://github\\.com/${RegExp.escape(kFeedbackIssuesRepo)}/issues/(\\d+)\$',
-  ).firstMatch(url);
-  return match == null ? null : int.tryParse(match.group(1)!);
-}
 
 class FeedbackService {
   static const _boxName = 'feedback_worker_queue';
@@ -43,11 +31,9 @@ class FeedbackService {
       List.generate(16, (_) => _idRng.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
 
   /// Null when the configured URL is empty or not HTTPS; nothing is sent then.
-  final Uri? _workerUri;
-  final http.Client _httpClient;
+  final FeedbackWorkerClient? _worker;
   final RateLimitService? _rateLimitService;
   final StorageKeys? _keys;
-  final String _workerHmacSecret;
   final Timer Function(Duration, void Function()) _createTimer;
   final DateTime Function() _now;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
@@ -63,24 +49,37 @@ class FeedbackService {
     String workerHmacSecret = '',
     @visibleForTesting Timer Function(Duration, void Function())? createTimer,
     @visibleForTesting DateTime Function()? now,
-  })  : _workerUri = _httpsUriOrNull(workerUrl),
-        _httpClient = httpClient ?? http.Client(),
+  })  : _worker = _workerOrNull(
+          workerUrl,
+          httpClient ?? http.Client(),
+          workerHmacSecret,
+          now ?? DateTime.now,
+        ),
         _rateLimitService = rateLimitService,
         _keys = StorageKeys.of(cipher, hmacKey),
-        _workerHmacSecret = workerHmacSecret,
         _createTimer = createTimer ?? Timer.new,
         _now = now ?? DateTime.now;
 
   // Defence in depth alongside network_security_config.xml (SEC-28): a
   // misconfigured FEEDBACK_WORKER_URL must never carry feedback over cleartext.
-  static Uri? _httpsUriOrNull(String workerUrl) {
+  static FeedbackWorkerClient? _workerOrNull(
+    String workerUrl,
+    http.Client httpClient,
+    String hmacSecret,
+    DateTime Function() now,
+  ) {
     if (workerUrl.isEmpty) return null;
     final uri = Uri.tryParse(workerUrl);
     if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
       gameLogger.e('FeedbackService: workerUrl is not an https URL — feedback disabled');
       return null;
     }
-    return uri;
+    return FeedbackWorkerClient(
+      uri: uri,
+      httpClient: httpClient,
+      hmacSecret: hmacSecret,
+      now: now,
+    );
   }
 
   /// Runs [action] on the encrypted queue box; returns null without opening
@@ -156,31 +155,33 @@ class FeedbackService {
   }) async {
     // Log attempt (not content) for rate-limit analysis (SEC-RPT-008).
     gameLogger.d('FeedbackService.submit: attempt type=$type');
-    final workerUri = _workerUri;
-    if (workerUri == null) {
+    final worker = _worker;
+    if (worker == null) {
       gameLogger.w('FeedbackService.submit: no valid workerUrl — skipping');
       return _notSent;
     }
 
     final trimmed = message.trim();
     final trimmedLen = trimmed.length;
-    if (trimmedLen < kMinFeedbackMessageLength) {
-      gameLogger.w(
-        'FeedbackService.submit: message too short '
-        '($trimmedLen < $kMinFeedbackMessageLength) — skipping',
-      );
-      return _notSent;
-    }
-    if (trimmedLen > kMaxFeedbackMessageLength) {
-      gameLogger.w(
-        'FeedbackService.submit: message too long '
-        '($trimmedLen > $kMaxFeedbackMessageLength) — skipping',
-      );
-      return _notSent;
+    switch (checkFeedbackMessage(trimmed)) {
+      case FeedbackMessageCheck.tooShort:
+        gameLogger.w(
+          'FeedbackService.submit: message too short '
+          '($trimmedLen < $kMinFeedbackMessageLength) — skipping',
+        );
+        return _notSent;
+      case FeedbackMessageCheck.tooLong:
+        gameLogger.w(
+          'FeedbackService.submit: message too long '
+          '($trimmedLen > $kMaxFeedbackMessageLength) — skipping',
+        );
+        return _notSent;
+      case FeedbackMessageCheck.ok:
+        break;
     }
 
     String effectiveScreenshot = screenshotB64;
-    if (screenshotB64.length > kMaxScreenshotB64Bytes) {
+    if (!screenshotFits(screenshotB64)) {
       gameLogger.w(
         'FeedbackService.submit: screenshot exceeds ${kMaxScreenshotB64Bytes}B '
         '(actual=${screenshotB64.length}) — omitting screenshot',
@@ -204,18 +205,19 @@ class FeedbackService {
     if (await _rateLimitRefusal('submit') != null) {
       return (outcome: FeedbackOutcome.rateLimited, issueNumber: null);
     }
-    final result = await _postToWorker(workerUri, item);
-    if (result.accepted) {
-      return (outcome: FeedbackOutcome.sent, issueNumber: result.issueNumber);
+    switch (await worker.post(item)) {
+      case WorkerAccepted(:final issueNumber):
+        return (outcome: FeedbackOutcome.sent, issueNumber: issueNumber);
+      case WorkerRejected():
+        return _notSent;
+      case WorkerUnreachable():
+        return await _enqueue(item) ? _queued : _notSent;
+      case WorkerRetryable(:final retryAfter):
+        final backoff = backedOff(item, retryAfter, _now());
+        if (!await _enqueue(backoff.item)) return _notSent;
+        _scheduleRetryFlush(backoff.delay.inSeconds);
+        return _queued;
     }
-    if (result.done) return _notSent;
-    if (!result.responded) {
-      return await _enqueue(item) ? _queued : _notSent;
-    }
-    final backoff = _backedOff(item, result.retryAfter);
-    if (!await _enqueue(backoff.item)) return _notSent;
-    _scheduleRetryFlush(backoff.delay.inSeconds);
-    return _queued;
   }
 
   static const FeedbackResult _notSent =
@@ -257,8 +259,8 @@ class FeedbackService {
   /// (honouring `Retry-After`) and schedules a flush for when it is due; after
   /// [kFeedbackMaxAttempts] such responses the item is dropped (#327).
   Future<void> flushQueue() async {
-    final workerUri = _workerUri;
-    if (workerUri == null || _flushing) return;
+    final worker = _worker;
+    if (worker == null || _flushing) return;
     _flushing = true;
     gameLogger.d('FeedbackService.flushQueue');
     try {
@@ -279,22 +281,24 @@ class FeedbackService {
               _scheduleRetryFlush(refusal.cooldownSeconds);
               break;
             }
-            final result = await _postToWorker(workerUri, item);
-            if (result.done) {
-              await box.delete(key);
-              continue;
-            }
-            if (!result.responded) break;
-            final backoff = _backedOff(item, result.retryAfter);
-            if (backoff.item.attempts >= kFeedbackMaxAttempts) {
-              gameLogger.w(
-                'FeedbackService.flushQueue: dropping item key=$key '
-                'after ${backoff.item.attempts} attempts',
-              );
-              await box.delete(key);
-            } else {
-              await box.put(key, backoff.item.toMap(hmacKey));
-              _scheduleRetryFlush(backoff.delay.inSeconds);
+            switch (await worker.post(item)) {
+              case WorkerAccepted() || WorkerRejected():
+                await box.delete(key);
+                continue;
+              case WorkerUnreachable():
+                break;
+              case WorkerRetryable(:final retryAfter):
+                final backoff = backedOff(item, retryAfter, _now());
+                if (backoff.item.attempts >= kFeedbackMaxAttempts) {
+                  gameLogger.w(
+                    'FeedbackService.flushQueue: dropping item key=$key '
+                    'after ${backoff.item.attempts} attempts',
+                  );
+                  await box.delete(key);
+                } else {
+                  await box.put(key, backoff.item.toMap(hmacKey));
+                  _scheduleRetryFlush(backoff.delay.inSeconds);
+                }
             }
             break;
           } catch (e, stack) {
@@ -315,119 +319,8 @@ class FeedbackService {
     _retryFlushTimer = _createTimer(Duration(seconds: cooldownSeconds), flushQueue);
   }
 
-  /// [item] after one more retryable worker response, due again after
-  /// exponential backoff from [kFeedbackRetryBaseSeconds]. [retryAfter] can
-  /// only lengthen the delay; [kFeedbackRetryMaxSeconds] bounds it.
-  ({PendingFeedback item, Duration delay}) _backedOff(
-    PendingFeedback item,
-    Duration? retryAfter,
-  ) {
-    final attempts = item.attempts + 1;
-    var seconds = kFeedbackRetryBaseSeconds << (attempts.clamp(1, 20) - 1);
-    if (retryAfter != null && retryAfter.inSeconds > seconds) {
-      seconds = retryAfter.inSeconds;
-    }
-    final delay = Duration(seconds: seconds.clamp(0, kFeedbackRetryMaxSeconds));
-    return (item: item.afterFailedAttempt(_now().add(delay)), delay: delay);
-  }
-
-  /// A `Retry-After` value as delta-seconds or an HTTP-date; null when absent
-  /// or unparseable.
-  Duration? _parseRetryAfter(String? value) {
-    if (value == null) return null;
-    final seconds = int.tryParse(value.trim());
-    if (seconds != null) return seconds >= 0 ? Duration(seconds: seconds) : null;
-    try {
-      final wait = HttpDate.parse(value).difference(_now());
-      return wait.isNegative ? Duration.zero : wait;
-    } on HttpException {
-      return null;
-    }
-  }
-
   bool _isValid(Map raw, List<int> hmacKey) =>
       isValidHmac(raw, canonicalize: canonicalizeMap, key: hmacKey);
-
-  /// `done` is false when the item should be retried later; `accepted` is
-  /// true only when the worker filed it (201). `responded` is false when the
-  /// request itself failed (network error or timeout), so the worker saw no
-  /// load; `retryAfter` is the worker's `Retry-After` on a retryable response.
-  Future<({bool done, bool accepted, int? issueNumber, bool responded, Duration? retryAfter})>
-      _postToWorker(Uri workerUri, PendingFeedback item) async {
-    try {
-      // `id` is stable across retries of the same queued item, so the signed
-      // body identifies one submission and the worker can de-duplicate replays.
-      final body = jsonEncode({
-        'id': item.id,
-        'repo': kFeedbackIssuesRepo,
-        'type': item.type,
-        'message': item.message,
-        'screenshot': item.screenshotB64,
-        'context': {
-          'appVersion': item.appVersion,
-          'os': item.os,
-          'device': item.device,
-        },
-      });
-
-      final headers = <String, String>{'Content-Type': 'application/json'};
-      // Unsigned when no secret is configured (dev builds); the production worker
-      // will reject these with 401 once it enforces signatures (see CM-024).
-      if (_workerHmacSecret.isNotEmpty) {
-        final ts = (DateTime.now().millisecondsSinceEpoch ~/ 1000).toString();
-        final sig = computeHmac('$ts.$body', utf8.encode(_workerHmacSecret));
-        headers['X-Feedback-Timestamp'] = ts;
-        headers['X-Feedback-Signature'] = 'sha256=$sig';
-      }
-
-      final response = await _httpClient
-          .post(
-            workerUri,
-            headers: headers,
-            body: body,
-          )
-          .timeout(const Duration(seconds: 15));
-
-      if (response.statusCode == 201) {
-        // Best-effort: extract issue URL for logs, but never let a body-parse
-        // failure flip a confirmed 201 success into a retry (would create
-        // duplicate GitHub issues on the next flush).
-        String? issueUrl;
-        try {
-          final decoded = jsonDecode(response.body);
-          if (decoded is Map) issueUrl = decoded['url'] as String?;
-        } catch (e) {
-          gameLogger.d('FeedbackService: 201 body parse failed — treating as success', error: e);
-        }
-        gameLogger.i('FeedbackService: posted successfully. Issue: ${issueUrl ?? '(url unavailable)'}');
-        return (done: true, accepted: true, issueNumber: feedbackIssueNumber(issueUrl), responded: true, retryAfter: null);
-      }
-
-      // 400 = bad body — permanent failure, do not retry
-      if (response.statusCode == 400) {
-        gameLogger.w('FeedbackService: worker returned 400 — dropping item');
-        return (done: true, accepted: false, issueNumber: null, responded: true, retryAfter: null); // not retried
-      }
-
-      // 401/403 = auth failure — permanent, wrong HMAC key will never self-heal on retry
-      if (response.statusCode == 401 || response.statusCode == 403) {
-        gameLogger.e('FeedbackService: worker returned ${response.statusCode} — auth failure, dropping item (check FEEDBACK_HMAC_SECRET)');
-        return (done: true, accepted: false, issueNumber: null, responded: true, retryAfter: null); // permanent — wrong key will never succeed on retry
-      }
-
-      gameLogger.w('FeedbackService: worker returned ${response.statusCode} — will retry');
-      return (
-        done: false,
-        accepted: false,
-        issueNumber: null,
-        responded: true,
-        retryAfter: _parseRetryAfter(response.headers['retry-after']),
-      );
-    } catch (e, stack) {
-      gameLogger.w('FeedbackService: POST failed — queuing', error: e, stackTrace: stack);
-      return (done: false, accepted: false, issueNumber: null, responded: false, retryAfter: null);
-    }
-  }
 
   /// Clear all queued feedback items.
   Future<bool> clearQueue() async {

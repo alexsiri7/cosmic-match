@@ -59,7 +59,11 @@ lib/
                   #   FeedbackSheet — bottom-sheet with screenshot annotation overlay
                   # Navigation: _Screen enum + _buildScreen() in main.dart
   services/       # Hive persistence (ProgressService) and key management (KeyService)
-                  #   FeedbackService — Cloudflare Worker HTTP client with connectivity-triggered offline queue
+                  #   FeedbackService — orchestrates submit/offline queue (connectivity-triggered flush)
+                  #   FeedbackWorkerClient — encodes, signs, POSTs to the Cloudflare Worker; classifies the
+                  #     reply as a sealed WorkerResponse (Accepted/Rejected/Retryable/Unreachable)
+                  #   feedback_policy.dart — pure message/screenshot validation (shared with FeedbackSheet),
+                  #     retry backoff and Retry-After parsing
                   #   RateLimitService — per-device feedback rate limiter (30 s cooldown, 5/hour cap) backed by FlutterSecureStorage; fails open on storage error (SEC-RPT-008)
   widgets/        # Flutter overlay widgets (HudOverlay — driven by Match3Game.scoreNotifier)
 test/             # Unit tests mirror lib/ structure
