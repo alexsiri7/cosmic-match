@@ -93,10 +93,12 @@ sensitive_path_exempt:
 #    that is not in the base fails, and so does a constraint whose lowest
 #    admitted version is below the base's (a downgrade, including loosening
 #    it to `any`/`*`); raising or keeping it passes. Versions compare as
-#    semver (prereleases below releases, build metadata ignored) or, for
-#    PEP 440 suffixes, dev < a < b < rc < release < post; a constraint with
-#    no lower bound counts as zero. A Cargo `{ workspace = true }` entry is
-#    judged by its [workspace.dependencies] entry. Edits to package.json
+#    semver (prereleases below releases, build metadata ignored) or, in
+#    pyproject.toml and requirements*.txt, as PEP 440 (dev < a < b < rc <
+#    release < post, `1.0-1` is 1.0.post1); a constraint with no lower bound
+#    counts as zero. A Cargo `{ workspace = true }` entry is a dependency
+#    like any other, but its version is judged by its
+#    [workspace.dependencies] entry. Edits to package.json
 #    "scripts" and Cargo.toml [patch]/[replace]/build fail too. A
 #    requirements*.txt is what pip installs, so a pip-compile
 #    --generate-hashes lock is judged like any other: changed hashes pass, a

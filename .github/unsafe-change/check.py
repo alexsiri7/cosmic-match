@@ -113,7 +113,7 @@ def _version(spec) -> str:
     return "" if spec is None or isinstance(spec, (dict, list)) else str(spec)
 
 
-Deps = set[tuple[str, str, str]]  # (name, source, version constraint)
+Deps = set[tuple[str, str, str | None]]  # (name, source, version constraint; None = inherited, no claim)
 
 
 def _cargo(text: str) -> tuple[Deps, dict]:
@@ -121,10 +121,10 @@ def _cargo(text: str) -> tuple[Deps, dict]:
     deps: Deps = set()
     def table(t):
         for key, spec in (t or {}).items():
-            if isinstance(spec, dict) and spec.get("workspace") is True:
-                continue  # inherited: [workspace.dependencies] declares it and is read too
             name = spec.get("package", key) if isinstance(spec, dict) else key
-            deps.add((name, _src(spec), _version(spec)))
+            # an inherited entry's constraint lives in [workspace.dependencies]
+            inherited = isinstance(spec, dict) and spec.get("workspace") is True
+            deps.add((name, _src(spec), None if inherited else _version(spec)))
     tables = [doc, doc.get("workspace", {})] + list(doc.get("target", {}).values())
     for t in tables:
         for k in ("dependencies", "dev-dependencies", "build-dependencies"):
@@ -271,9 +271,11 @@ _CMP = re.compile(r"(?<![\w.+-])(\^|~>|~=|~|>=|<=|===|==|!=|>|<|=)?\s*v?(\d+(?:\
 _NO_FLOOR = ((), 0, ())
 
 
-def _vkey(core: str, pre: str, pep: str) -> tuple:
+def _vkey(core: str, pre: str, pep: str, pep440: bool) -> tuple:
     """Version-ordered key: `1` == `1.0.0`, a release above its semver
     prereleases and PEP 440 dev/a/b/rc releases, and below its post releases."""
+    if pep440 and pre:  # PEP 440 reads `1.0-1` as 1.0.post1 and `1.0-rc1` as 1.0rc1
+        pep = pre if pre[0].isalpha() else "post" + pre
     nums = [int(n) for n in core.split(".")]
     while nums and nums[-1] == 0:
         nums.pop()
@@ -303,29 +305,32 @@ def _pep440_suffix(suffix: str) -> tuple:
     return (0, ((0, pre[0]), (0, pre[1])) + tail)
 
 
-def floor(constraint: str) -> tuple:
+def floor(constraint: str | None, pep440: bool = False) -> tuple:
     """Key of the lowest version a Cargo/npm/PEP 440/Go/pub constraint admits;
     _NO_FLOOR when it has no lower bound (`*`, `any`, '', a dist-tag, ...)."""
     best = None
     for alt in (constraint or "").split("||"):
         alt = alt.split(" - ", 1)[0]
-        lows = [_vkey(v, pre, pep) for op, v, pre, pep in _CMP.findall(alt) if op not in ("<", "<=", "!=")]
+        lows = [_vkey(v, pre, pep, pep440) for op, v, pre, pep in _CMP.findall(alt) if op not in ("<", "<=", "!=")]
         k = max(lows) if lows else _NO_FLOOR
         best = k if best is None else min(best, k)
     return best
 
 
-def _downgrades(before: dict, after: dict) -> list[str]:
-    """`name (old -> new)` for each key in both {(name, ...): constraint} maps whose floor went down."""
+def _downgrades(before: dict, after: dict, pep440: bool = False) -> list[str]:
+    """`name (old -> new)` for each key in both {(name, ...): constraint} maps
+    whose floor went down; a None constraint makes no claim either way."""
     return sorted("%s (%s -> %s)" % (k[0], before[k] or "any", after[k] or "any")
-                  for k in before.keys() & after.keys() if floor(after[k]) < floor(before[k]))
+                  for k in before.keys() & after.keys()
+                  if None not in (before[k], after[k]) and floor(after[k], pep440) < floor(before[k], pep440))
 
 
-def _lowest(deps: Deps) -> dict:
-    """{(name, source): constraint}, the lowest-floored one when a pair repeats."""
+def _lowest(deps: Deps, pep440: bool) -> dict:
+    """{(name, source): constraint}, the lowest-floored one when a pair repeats;
+    None only when no entry for the pair states a constraint."""
     out: dict = {}
     for n, s, c in deps:
-        if (n, s) not in out or floor(c) < floor(out[(n, s)]):
+        if (n, s) not in out or out[(n, s)] is None or (c is not None and floor(c, pep440) < floor(out[(n, s)], pep440)):
             out[(n, s)] = c
     return out
 
@@ -340,7 +345,9 @@ def dependency_problems(path: str, base_text: str | None, head_text: str | None)
     except Exception as e:  # noqa: BLE001 — anything unparsable fails closed
         return ["%s: could not parse the manifest (%s)" % (path, type(e).__name__)]
     problems = []
-    old, cur = _lowest(before[0]), _lowest(after[0])
+    base = path.rsplit("/", 1)[-1]
+    pep440 = base == "pyproject.toml" or bool(REQUIREMENTS_RE.fullmatch(base))
+    old, cur = _lowest(before[0], pep440), _lowest(after[0], pep440)
     old_names = {n for n, _ in old}
     new = sorted(cur.keys() - old.keys())
     new_names = sorted({n for n, _ in new if n not in old_names})
@@ -349,7 +356,7 @@ def dependency_problems(path: str, base_text: str | None, head_text: str | None)
         problems.append("%s: adds new dependencies: %s" % (path, ", ".join(new_names)))
     if new_sources:
         problems.append("%s: points dependencies at a new source: %s" % (path, ", ".join(new_sources)))
-    downgraded = _downgrades(old, cur)
+    downgraded = _downgrades(old, cur, pep440)
     if downgraded:
         problems.append("%s: downgrades dependencies: %s" % (path, ", ".join(downgraded)))
     changed = sorted(k for k, v in after[1].items() if v not in (None, [], {}, "") and v != before[1].get(k))
@@ -467,7 +474,7 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
             problems.append("%s: secrets/auth-handling path (%r)" % (path, word))
             continue
         lock = next((p for p in paths if p.rsplit("/", 1)[-1] in LOCKFILES), None)
-        manifest = any(is_manifest(p) for p in paths)
+        manifest = next((p for p in paths if is_manifest(p)), None)
         if lock or manifest:
             kind = "lockfile" if lock else "manifest"
             try:
@@ -479,7 +486,7 @@ def evaluate(files: list[dict], policy: dict, fetch=None) -> list[str]:
             if lock:
                 problems += lockfile_problems(lock, base_text, head_text, changed)
             if manifest:  # a rename between a lockfile and a manifest is judged as both
-                problems += dependency_problems(path, base_text, head_text)
+                problems += dependency_problems(manifest, base_text, head_text)
             continue
         if status == "removed":
             continue

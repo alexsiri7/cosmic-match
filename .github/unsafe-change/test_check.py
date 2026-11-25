@@ -185,6 +185,10 @@ class Fails(unittest.TestCase):
             ("requirements.txt", "fastapi==0.110.0rc1\n", "fastapi==0.110.0\n"),
             ("requirements.txt", "fastapi==0.110.0.dev2\n", "fastapi==0.110.0a1\n"),
             ("requirements.txt", "fastapi==0.110.0\n", "fastapi==0.110.0.post1\n"),
+            ("requirements.txt", "fastapi==1.0\n", "fastapi==1.0-1\n"),
+            ("requirements.txt", "fastapi==1.0a1\n", "fastapi==1.0b1\n"),
+            ("requirements.txt", "fastapi==1.0b1\n", "fastapi==1.0rc1\n"),
+            ("crates/m/Cargo.toml", '[dependencies]\nserde = "1.0.1"\n', '[dependencies]\nserde = { workspace = true }\n'),
             ("Cargo.toml", '[workspace.dependencies]\nserde = "1.0.1"\n\n[dependencies]\nserde = { workspace = true }\n',
              '[workspace.dependencies]\nserde = "1.0.2"\n\n[dependencies]\nserde = { workspace = true }\n'),
         ]:
@@ -205,6 +209,10 @@ class Fails(unittest.TestCase):
             ("pubspec.yaml", "dependencies:\n  flame: ^2.0.0\n", "dependencies:\n  flame: ^2.0.0-rc1\n"),
             ("requirements.txt", "fastapi==2.0\n", "fastapi==1.0.dev5\n"),
             ("requirements.txt", "fastapi==1.0\n", "fastapi==1.0rc1\n"),
+            ("requirements.txt", "fastapi==1.0-1\n", "fastapi==1.0\n"),
+            ("requirements.txt", "fastapi==1.0rc1\n", "fastapi==1.0b1\n"),
+            ("requirements.txt", "fastapi==1.0b1\n", "fastapi==1.0a1\n"),
+            ("package.json", '{"dependencies": {"x": "^1.0.0"}}', '{"dependencies": {"x": "^1.0.0-1"}}'),
             ("Cargo.toml", '[workspace.dependencies]\nserde = "1.0.200"\n\n[dependencies]\nserde = { workspace = true }\n',
              '[workspace.dependencies]\nserde = "1.0.5"\n\n[dependencies]\nserde = { workspace = true }\n'),
         ]:
@@ -239,6 +247,22 @@ class Fails(unittest.TestCase):
             ("tool/pubspec.yaml", "head"): "dependencies:\n  evil_pkg: ^1.0.0\n",
             ("pubspec.yaml", "base"): "name: x\n", ("pubspec.yaml", "head"): "name: y\n",
         }, "tool/pubspec.yaml: adds new dependencies: evil_pkg")
+
+    def test_renaming_a_manifest_to_a_lockfile_path_still_checks_it_as_that_manifest(self):
+        rename = f("sub/pubspec.lock", "renamed", added("x"), previous_filename="package.json")
+        self.assertFlags([rename, f("sub/pubspec.yaml", "modified", added("x"))], {
+            ("package.json", "base"): '{"dependencies": {"left-pad": "^1.1.0"}}',
+            ("sub/pubspec.lock", "head"): '{"dependencies": {"left-pad": "^1.0.0"}}',
+            ("sub/pubspec.yaml", "base"): "name: x\n", ("sub/pubspec.yaml", "head"): "name: y\n",
+        }, "package.json: downgrades dependencies: left-pad (^1.1.0 -> ^1.0.0)")
+
+    def test_a_new_workspace_inherited_dependency_fails(self):
+        member = "crates/m/Cargo.toml"
+        for base in ['[dependencies]\nserde = { workspace = true }\n', None]:
+            self.assertFlags([f(member, "modified" if base else "added", added("x"))], {
+                (member, "base"): base,
+                (member, "head"): '[dependencies]\nserde = { workspace = true }\nevil = { workspace = true }\n',
+            }, "adds new dependencies: evil")
 
     def test_a_new_manifest_with_dependencies_fails_and_an_unreadable_one_fails_closed(self):
         self.assertFlags([f("crates/x/Cargo.toml", patch=added("x"))], {("crates/x/Cargo.toml", "head"): '[dependencies]\nx = "1"\n'}, "new dependencies")
