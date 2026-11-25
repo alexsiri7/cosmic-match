@@ -121,6 +121,10 @@ class Fails(unittest.TestCase):
                      "lib/core/constants.dart"]:
             self.assertFlags([f(path, "modified", added("x"))], needle=path)
 
+    def test_best_score_computation_fails(self):
+        for path in ["lib/models/score.dart", "lib/game/world/grid_world.dart"]:
+            self.assertFlags([f(path, "modified", added("x"))], needle=path)
+
     def test_removing_or_renaming_away_from_a_denied_path_fails(self):
         self.assertFlags([f(".github/workflows/unsafe-change.yml", "removed")])
         self.assertFlags([f("docs/x.yml", "renamed", previous_filename=".github/workflows/ci.yml")])
