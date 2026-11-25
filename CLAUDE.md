@@ -47,6 +47,8 @@ lib/
   game/           # Flame game, FSM, world, components
                   #   Input/FSM enums (GamePhase, SwipeDirection) defined in match3_game.dart
                   #   grid_logic.dart — pure grid-data operations (gravity, refill, swap); no Flame deps
+                  #   turn_resolver.dart — pure scoring (CM-011) and swap-revert / cascade-continue /
+                  #     best-score rules; GridWorld drives it step by step; no Flame deps
     theme/        # Tile color palette constants (kTilePalette — derived from TileType.colorValue;
                   #   kTileGlowPalette — derived from TileType.glowValue, used for selection border;
                   #   kTileSelectedOverlay — transparent, selection drawn by _GlowBorder stroke;

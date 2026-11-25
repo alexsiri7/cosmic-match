@@ -231,7 +231,7 @@ void main() {
       final game = await _loadGame(tester);
       final a = game.world.tiles[0][0]!;
       final b = game.world.tiles[1][0]!;
-      a.gridX = GridWorld.cols; // out of bounds: _swapTiles throws RangeError
+      a.gridX = GridWorld.cols; // out of bounds: the grid swap throws RangeError
 
       Object? error;
       game.world.runSwap(a, b).catchError((Object e) => error = e);

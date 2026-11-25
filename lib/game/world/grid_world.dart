@@ -14,6 +14,7 @@ import '../components/grid_tile.dart';
 import '../grid_logic.dart';
 import '../match3_game.dart';
 import '../pattern_detector.dart';
+import '../turn_resolver.dart';
 
 class GridWorld extends World {
   static const int cols = 8;
@@ -31,11 +32,11 @@ class GridWorld extends World {
   static const int gravitySettleMs = 300; // first delay in _runCascade
   static const int refillSettleMs = 300; // second delay in _runCascade
 
-  final Score score = Score();
-  final CascadeController cascade = CascadeController();
-  final PatternDetector detector = PatternDetector();
-
   final GridLogic gridLogic;
+  late final TurnResolver resolver = TurnResolver(gridLogic);
+
+  Score get score => resolver.score;
+  CascadeController get cascade => resolver.cascade;
 
   List<List<TileType?>> get grid => gridLogic.grid;
   set grid(List<List<TileType?>> value) => gridLogic.grid = value;
@@ -45,8 +46,6 @@ class GridWorld extends World {
   late Match3Game _game;
   late double tileSize;
   late Vector2 _boardOffset;
-
-  int _bestScore = 0;
 
   ProgressService? _progressService;
 
@@ -74,7 +73,7 @@ class GridWorld extends World {
     if (testGrid != null) {
       gridLogic.grid = List.generate(cols, (x) => List.of(testGrid[x]));
     } else {
-      gridLogic.initGrid(detector);
+      gridLogic.initGrid(resolver.detector);
     }
 
     _game = findGame() as Match3Game;
@@ -82,7 +81,7 @@ class GridWorld extends World {
 
     final progress =
         await _progressService?.load(1) ?? LevelProgress.initial(1);
-    _bestScore = progress.bestScore;
+    resolver.bestScore = progress.bestScore;
     _updateScoreNotifier();
 
     _bgRef = CosmicBackground()
@@ -155,7 +154,7 @@ class GridWorld extends World {
   }
 
   void _updateScoreNotifier() {
-    _game.scoreNotifier.value = (score: score.value, best: _bestScore);
+    _game.scoreNotifier.value = (score: score.value, best: resolver.bestScore);
   }
 
   // --- Swap + Cascade Pipeline ---
@@ -169,23 +168,24 @@ class GridWorld extends World {
       tileB.add(MoveEffect.to(posA, EffectController(duration: 0.2)));
       await Future<void>.delayed(const Duration(milliseconds: swapSettleMs));
 
-      _swapTiles(tileA, tileB);
+      final matches = resolver.resolveSwap(
+        TilePosition(tileA.gridX, tileA.gridY),
+        TilePosition(tileB.gridX, tileB.gridY),
+      );
+      _swapTileRefs(tileA, tileB);
 
       gameLogger.t('Swap attempted: (${tileA.gridX},${tileA.gridY}) ↔ (${tileB.gridX},${tileB.gridY})');
 
-      final matches = detector.detectAll(grid);
-      gameLogger.t('${matches.length} match(es) found after swap');
       if (matches.isEmpty) {
         tileA.add(MoveEffect.to(posA, EffectController(duration: 0.2)));
         tileB.add(MoveEffect.to(posB, EffectController(duration: 0.2)));
         await Future<void>.delayed(const Duration(milliseconds: swapSettleMs));
-        _swapTiles(tileA, tileB);
+        _swapTileRefs(tileA, tileB);
         _game.transitionTo(GamePhase.idle);
         return;
       }
 
       _game.transitionTo(GamePhase.matching);
-      cascade.reset();
       await _runCascade(matches);
     } catch (e, stack) {
       // Covers the whole pipeline, including every _runCascade level. Reset to
@@ -196,10 +196,7 @@ class GridWorld extends World {
     }
   }
 
-  void _swapTiles(GridTile tileA, GridTile tileB) {
-    grid[tileA.gridX][tileA.gridY] = tileB.tileType;
-    grid[tileB.gridX][tileB.gridY] = tileA.tileType;
-
+  void _swapTileRefs(GridTile tileA, GridTile tileB) {
     tiles[tileA.gridX][tileA.gridY] = tileB;
     tiles[tileB.gridX][tileB.gridY] = tileA;
 
@@ -224,30 +221,22 @@ class GridWorld extends World {
     _refillAllWithAnimation();
     await Future<void>.delayed(const Duration(milliseconds: refillSettleMs));
 
-    final newMatches = detector.detectAll(grid);
-    if (newMatches.isEmpty || !cascade.canContinue) {
+    final nextMatches = resolver.nextCascade();
+    if (nextMatches == null) {
       _game.transitionTo(GamePhase.idle);
       await _persistScore();
       return;
     }
 
-    gameLogger.t('Cascade depth: ${cascade.depth}');
-    cascade.increment();
     _game.transitionTo(GamePhase.cascading);
     _game.transitionTo(GamePhase.matching);
-    await _runCascade(newMatches);
+    await _runCascade(nextMatches);
   }
 
   void _clearMatches(List<MatchResult> matches) {
-    final multiplier = 1.0 + (cascade.depth * 0.5);
-    for (final match in matches) {
-      final points = (10 * match.tiles.length * multiplier).round();
-      score.add(points);
-      for (final pos in match.tiles) {
-        grid[pos.x][pos.y] = null;
-        tiles[pos.x][pos.y]?.removeFromParent();
-        tiles[pos.x][pos.y] = null;
-      }
+    for (final pos in resolver.clearMatches(matches)) {
+      tiles[pos.x][pos.y]?.removeFromParent();
+      tiles[pos.x][pos.y] = null;
     }
     _updateScoreNotifier();
   }
@@ -329,14 +318,10 @@ class GridWorld extends World {
   }
 
   Future<void> _persistScore() async {
-    if (score.value > _bestScore) _bestScore = score.value;
+    final progress = resolver.endTurn();
     _updateScoreNotifier();
     try {
-      await _progressService?.save(LevelProgress(
-        level: 1,
-        starsEarned: 0,
-        bestScore: _bestScore,
-      ));
+      await _progressService?.save(progress);
     } catch (e, stack) {
       gameLogger.w('GridWorld._persistScore() failed', error: e, stackTrace: stack);
     }
@@ -354,7 +339,7 @@ class GridWorld extends World {
   /// fills all rows so multi-tile clears are fully repacked.
   void refillAll() => gridLogic.refillAll();
 
-  /// Test-only wrapper for [_swapTiles] that accepts raw grid coordinates.
+  /// Test-only counterpart of [runSwap]'s grid and tiles swap that accepts raw grid coordinates.
   /// Allows unit-testing of grid and tiles matrix mutations without a Flame
   /// game instance.
   @visibleForTesting
