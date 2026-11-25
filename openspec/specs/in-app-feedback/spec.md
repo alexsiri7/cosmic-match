@@ -8,12 +8,27 @@ Players and testers can report bugs and ideas without leaving the game, with an 
 
 ### Requirement: Feedback opens with an annotatable screenshot
 
-Send feedback SHALL be reachable from the home screen and the game screen. It SHALL capture the current screen and open a sheet with a type choice (bug, feature, other), a description field and the screenshot, on which the player can draw red freehand marks. The marks SHALL be composited onto the screenshot that is sent, at the screenshot's resolution. If capture fails, the sheet SHALL still open, with a blank screenshot.
+Send feedback SHALL be reachable from the home screen and the game screen. It SHALL capture the current screen and open a sheet with a type choice (bug, feature, other), a description field and the screenshot, on which the player can draw red freehand marks. The marks SHALL be composited onto the screenshot that is sent, at the screenshot's resolution. The preview SHALL show the whole screenshot that is sent. If capture fails, the sheet SHALL still open, with a blank screenshot.
 
 #### Scenario: Marking a bug
 - GIVEN the game screen
 - WHEN the player opens feedback and circles a tile on the screenshot
 - THEN the submitted screenshot shows the red circle in the same place
+
+#### Scenario: Marking beside the screenshot
+- GIVEN the preview shows a screenshot narrower or shorter than the preview box
+- WHEN the player draws in the empty band beside it
+- THEN the mark is shown neither in the preview nor in the submitted screenshot
+
+#### Scenario: Marking past the preview's edge
+- GIVEN the player has panned the screenshot
+- WHEN a mark is dragged past the edge of the preview box
+- THEN the part past the edge is in neither the preview nor the submitted screenshot
+
+#### Scenario: Unreadable screenshot
+- GIVEN a screenshot the sheet cannot read
+- WHEN the sheet opens
+- THEN the preview says the screenshot won't be attached, and it is not sent
 
 #### Scenario: Capture fails
 - GIVEN screenshot capture throws

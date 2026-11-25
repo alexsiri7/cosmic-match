@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -397,6 +398,10 @@ void main() {
 
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
+      // Let the sheet read the screenshot's size, which the preview waits for.
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
     }
 
     Future<void> fillAndSubmit(WidgetTester tester, {String? text}) async {
@@ -701,7 +706,7 @@ void main() {
       bool isRedAt(double previewX) {
         final x = (previewX * 100 / preview.width).round();
         final i = (30 * 100 + x) * 4;
-        return pixels.getUint8(i) > 200 && pixels.getUint8(i + 1) < 100;
+        return _isRed(pixels, i);
       }
 
       const strokeX = 540.0;
@@ -709,6 +714,286 @@ void main() {
           reason: 'the stroke lands where it was drawn on the panned image');
       expect(isRedAt(strokeX), isFalse,
           reason: 'the pan offset must not be ignored when compositing');
+    });
+
+    testWidgets(
+        'a tall screenshot is shown whole and strokes land where they were '
+        'drawn on it', (tester) async {
+      final blackPng =
+          (await tester.runAsync(() => _solidBlackPng(60, 100)))!;
+      String? sentScreenshot;
+      await openSheet(
+        tester,
+        screenshotBytes: blackPng,
+        onSubmit: ({
+          required String type,
+          required String message,
+          required String screenshotB64,
+          required bool includeDevice,
+        }) async {
+          sentScreenshot = screenshotB64;
+          return _sentResult;
+        },
+      );
+      expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain,
+          reason: 'the preview must not crop the screenshot');
+      final preview = tester.getRect(find.byType(Image));
+      // The whole 60x100 image is fitted to the preview's height and centred.
+      final scale = preview.height / 100;
+      final shownLeft = preview.left + (preview.width - 60 * scale) / 2;
+      // A short horizontal stroke near the top of the image (row 5), a part a
+      // cropping preview would hide.
+      final y = preview.top + 5 * scale;
+      final gesture = await tester.startGesture(Offset(shownLeft + 10 * scale, y));
+      for (var moved = 0.0; moved < 40 * scale; moved += 10) {
+        await gesture.moveBy(const Offset(10, 0));
+        await tester.pump();
+      }
+      await gesture.up();
+      await tester.pump();
+
+      await fillAndSubmit(tester);
+      await tester.pumpAndSettle();
+
+      final (width, height, pixels) = (await tester.runAsync(() async {
+        final codec =
+            await ui.instantiateImageCodec(base64Decode(sentScreenshot!));
+        final image = (await codec.getNextFrame()).image;
+        final bytes = await image.toByteData();
+        final size = (image.width, image.height, bytes!);
+        image.dispose();
+        return size;
+      }))!;
+      expect((width, height), (60, 100), reason: 'the full screenshot is sent');
+      bool isRedAt(int x, int row) {
+        final i = (row * 60 + x) * 4;
+        return _isRed(pixels, i);
+      }
+
+      expect(isRedAt(48, 5), isTrue,
+          reason: 'the stroke lands where it was drawn on the shown image');
+      expect(isRedAt(40, 50), isFalse);
+    });
+
+    bool anyRed(ByteData pixels) {
+      for (var i = 0; i < pixels.lengthInBytes; i += 4) {
+        if (_isRed(pixels, i)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    Future<ByteData> shownPixels(WidgetTester tester, Rect area) async {
+      final layer =
+          tester.binding.renderViews.first.debugLayer! as OffsetLayer;
+      return (await tester.runAsync(() async {
+        final image = await layer.toImage(area);
+        final bytes = await image.toByteData();
+        image.dispose();
+        return bytes!;
+      }))!;
+    }
+
+    Future<void> dragHorizontally(
+        WidgetTester tester, Offset from, double distance) async {
+      final gesture = await tester.startGesture(from);
+      for (var moved = 0.0; moved < distance.abs(); moved += 10) {
+        await gesture.moveBy(Offset(distance.sign * 10, 0));
+        await tester.pump();
+      }
+      await gesture.up();
+      await tester.pump();
+    }
+
+    testWidgets(
+        'a stroke drawn beside the shown screenshot appears neither in the '
+        'preview nor in the sent image', (tester) async {
+      final blackPng =
+          (await tester.runAsync(() => _solidBlackPng(60, 100)))!;
+      String? sentScreenshot;
+      await openSheet(
+        tester,
+        screenshotBytes: blackPng,
+        onSubmit: ({
+          required String type,
+          required String message,
+          required String screenshotB64,
+          required bool includeDevice,
+        }) async {
+          sentScreenshot = screenshotB64;
+          return _sentResult;
+        },
+      );
+      final preview = tester.getRect(find.byType(Image));
+      final shownLeft =
+          preview.left + (preview.width - 60 * preview.height / 100) / 2;
+      // A stroke in the empty band left of the tall image.
+      final band = Rect.fromLTRB(preview.left, preview.center.dy - 20,
+          shownLeft, preview.center.dy + 20);
+      final gesture =
+          await tester.startGesture(band.centerLeft + const Offset(10, 0));
+      for (var x = band.left + 10; x < band.right - 20; x += 10) {
+        await gesture.moveBy(const Offset(10, 0));
+        await tester.pump();
+      }
+      await gesture.up();
+      await tester.pump();
+
+      expect(anyRed(await shownPixels(tester, band)), isFalse,
+          reason: 'the preview does not show a stroke the upload cannot hold');
+
+      await fillAndSubmit(tester);
+      await tester.pumpAndSettle();
+
+      final sent = (await tester.runAsync(() async {
+        final codec =
+            await ui.instantiateImageCodec(base64Decode(sentScreenshot!));
+        final image = (await codec.getNextFrame()).image;
+        final bytes = await image.toByteData();
+        image.dispose();
+        return bytes!;
+      }))!;
+      expect(anyRed(sent), isFalse);
+    });
+
+    testWidgets(
+        'after a pan, a stroke on the band the image moved off is neither '
+        'shown nor sent', (tester) async {
+      final blackPng =
+          (await tester.runAsync(() => _solidBlackPng(60, 100)))!;
+      String? sentScreenshot;
+      await openSheet(
+        tester,
+        screenshotBytes: blackPng,
+        onSubmit: ({
+          required String type,
+          required String message,
+          required String screenshotB64,
+          required bool includeDevice,
+        }) async {
+          sentScreenshot = screenshotB64;
+          return _sentResult;
+        },
+      );
+      final preview = tester.getRect(find.byType(Image));
+      final shownLeft =
+          preview.left + (preview.width - 60 * preview.height / 100) / 2;
+
+      await tester.tap(find.byTooltip('Switch to pan mode'));
+      await dragHorizontally(tester, preview.center, 150);
+      final pan = tester.getRect(find.byType(Image)).left - preview.left;
+      expect(pan, greaterThan(80));
+      await tester.tap(find.byTooltip('Switch to draw mode'));
+      // Where the image's left edge was before the pan, now empty band.
+      final uncovered = Rect.fromLTRB(shownLeft, preview.center.dy - 20,
+          shownLeft + pan, preview.center.dy + 20);
+      await dragHorizontally(
+          tester, uncovered.centerLeft + const Offset(5, 0), pan - 25);
+
+      expect(anyRed(await shownPixels(tester, uncovered)), isFalse,
+          reason: 'the preview clip must follow the panned image');
+
+      await fillAndSubmit(tester);
+      await tester.pumpAndSettle();
+
+      final sent = (await tester.runAsync(() async {
+        final codec =
+            await ui.instantiateImageCodec(base64Decode(sentScreenshot!));
+        final image = (await codec.getNextFrame()).image;
+        final bytes = await image.toByteData();
+        image.dispose();
+        return bytes!;
+      }))!;
+      expect(anyRed(sent), isFalse);
+    });
+
+    testWidgets(
+        'after a pan, the part of a stroke dragged past the preview edge is '
+        'not sent', (tester) async {
+      final blackPng =
+          (await tester.runAsync(() => _solidBlackPng(100, 60)))!;
+      String? sentScreenshot;
+      await openSheet(
+        tester,
+        screenshotBytes: blackPng,
+        onSubmit: ({
+          required String type,
+          required String message,
+          required String screenshotB64,
+          required bool includeDevice,
+        }) async {
+          sentScreenshot = screenshotB64;
+          return _sentResult;
+        },
+      );
+      final preview = tester.getRect(find.byType(Image));
+      final y = preview.center.dy;
+
+      await tester.tap(find.byTooltip('Switch to pan mode'));
+      await dragHorizontally(tester, Offset(preview.left + 100, y), 300);
+      final pan = tester.getRect(find.byType(Image)).left - preview.left;
+      expect(pan, greaterThan(200));
+      await tester.tap(find.byTooltip('Switch to draw mode'));
+      await dragHorizontally(tester, Offset(preview.right - 80, y), 280);
+
+      await fillAndSubmit(tester);
+      await tester.pumpAndSettle();
+
+      final pixels = (await tester.runAsync(() async {
+        final codec =
+            await ui.instantiateImageCodec(base64Decode(sentScreenshot!));
+        final image = (await codec.getNextFrame()).image;
+        final bytes = await image.toByteData();
+        image.dispose();
+        return bytes!;
+      }))!;
+      bool isRedAt(double previewX) {
+        final x = ((previewX - pan) * 100 / preview.width).round();
+        final i = (30 * 100 + x) * 4;
+        return _isRed(pixels, i);
+      }
+
+      expect(isRedAt(preview.width - 20), isTrue,
+          reason: 'the part drawn inside the preview is sent');
+      expect(isRedAt(preview.width + 60), isFalse,
+          reason: 'the part past the preview edge was never shown');
+    });
+
+    testWidgets(
+        'an unreadable screenshot is reported, explained, and not sent',
+        (tester) async {
+      String? sentScreenshot;
+      await openSheet(
+        tester,
+        screenshotBytes: Uint8List.fromList([1, 2, 3, 4]),
+        onSubmit: ({
+          required String type,
+          required String message,
+          required String screenshotB64,
+          required bool includeDevice,
+        }) async {
+          sentScreenshot = screenshotB64;
+          return _sentResult;
+        },
+      );
+      expect(tester.takeException(), isNotNull,
+          reason: 'the failure reaches crash reporting');
+      expect(
+        find.text("The screenshot couldn't be loaded, so it won't be "
+            'attached.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('annotated screenshot'), findsNothing);
+
+      await fillAndSubmit(tester);
+      await tester.pumpAndSettle();
+
+      expect(sentScreenshot, isEmpty);
+      expect(
+        find.text("Feedback sent. The screenshot couldn't be attached."),
+        findsOneWidget,
+      );
     });
 
     Future<void> turnOff(WidgetTester tester, String label) async {
@@ -895,6 +1180,9 @@ Future<Uint8List> _solidBlackPng(int width, int height) {
   }
   return _encodePng(pixels, width, height);
 }
+
+bool _isRed(ByteData pixels, int offset) =>
+    pixels.getUint8(offset) > 200 && pixels.getUint8(offset + 1) < 100;
 
 Future<Uint8List> _encodePng(Uint8List pixels, int width, int height) async {
   final completer = Completer<ui.Image>();

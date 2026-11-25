@@ -222,7 +222,7 @@ coverage:
   - test/screens/feedback_sheet_test.dart
   - test/screens/game_screen_test.dart
   - test/widgets/hud_overlay_test.dart
-  notes: Fallback image, home and game-header entry points and stroke compositing tested; HUD entry point unreachable because no 'hud' overlay is registered (match3_game.dart:47).
+  notes: Fallback image, home and game-header entry points and stroke compositing tested, including strokes on a tall screenshot shown whole in the preview and strokes beside it, or past the preview's edge after a pan, shown and sent nowhere, and an unreadable screenshot explained and not sent; HUD entry point unreachable because no 'hud' overlay is registered (match3_game.dart:47).
 - id: CM-022
   status: partial
   code_paths:

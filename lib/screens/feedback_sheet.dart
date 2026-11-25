@@ -83,11 +83,16 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
   // to scale annotation coordinates from preview space to image space.
   double _previewWidth = 300;
   double _previewHeight = 200;
+  // Null until the screenshot's header is read; the preview waits for it so
+  // strokes can be clipped to the image as it is shown.
+  Size? _imageSize;
+  bool _screenshotUnreadable = false;
 
   @override
   void initState() {
     super.initState();
     _initCooldown();
+    _loadImageSize();
   }
 
   @override
@@ -106,6 +111,39 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
       setState(() => _cooldownSeconds = secs);
       _startCooldownTimer();
     }
+  }
+
+  Future<void> _loadImageSize() async {
+    try {
+      final buffer =
+          await ui.ImmutableBuffer.fromUint8List(widget.screenshotBytes);
+      final descriptor = await ui.ImageDescriptor.encoded(buffer);
+      final size =
+          Size(descriptor.width.toDouble(), descriptor.height.toDouble());
+      descriptor.dispose();
+      buffer.dispose();
+      if (mounted) setState(() => _imageSize = size);
+    } catch (e, stack) {
+      FlutterError.reportError(FlutterErrorDetails(
+        exception: e,
+        stack: stack,
+        library: 'feedback sheet',
+        context: ErrorDescription('while reading the screenshot'),
+      ));
+      if (mounted) setState(() => _screenshotUnreadable = true);
+    }
+  }
+
+  bool get _attachScreenshot => _includeScreenshot && !_screenshotUnreadable;
+
+  /// Where the whole screenshot sits in the unpanned preview box
+  /// (BoxFit.contain, centred).
+  Rect _shownRect(Size imageSize) {
+    final previewBox = Offset.zero & Size(_previewWidth, _previewHeight);
+    return Alignment.center.inscribe(
+      applyBoxFit(BoxFit.contain, imageSize, previewBox.size).destination,
+      previewBox,
+    );
   }
 
   void _startCooldownTimer() {
@@ -142,7 +180,7 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
 
     try {
       final annotatedB64 =
-          _includeScreenshot ? await _renderAnnotatedScreenshot() : '';
+          _attachScreenshot ? await _renderAnnotatedScreenshot() : '';
       if (!mounted) return;
       final result = await widget.onSubmit(
         type: _selectedType,
@@ -229,7 +267,7 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
     final fields = [
       'feedback type',
       'description',
-      if (_includeScreenshot) 'annotated screenshot',
+      if (_attachScreenshot) 'annotated screenshot',
       'app version',
       'OS',
       if (_includeDevice) 'device model',
@@ -247,20 +285,25 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
     final canvas = Canvas(recorder);
     canvas.drawImage(image, Offset.zero, Paint());
 
-    // Draw annotations scaled from preview space to image space
+    // Draw annotations mapped from preview space to image space.
     final paint = _strokeAnnotationPaint();
-    final scaleX = image.width.toDouble() / _previewWidth;
-    final scaleY = image.height.toDouble() / _previewHeight;
+    final imageSize = Size(image.width.toDouble(), image.height.toDouble());
+    final shown = _shownRect(imageSize);
+    final scale = imageSize.width / shown.width;
+    Offset toImage(Offset p) => (p - _imageOffset - shown.topLeft) * scale;
+    // Strokes dragged past the preview box are hidden there, so keep them out
+    // of the upload too.
+    canvas.clipRRect(RRect.fromRectAndRadius(
+      Rect.fromPoints(
+          toImage(Offset.zero), toImage(Offset(_previewWidth, _previewHeight))),
+      const Radius.circular(_previewCornerRadius) * scale,
+    ));
     for (final path in _drawPaths) {
       for (int i = 0; i < path.length - 1; i++) {
         final a = path[i];
         final b = path[i + 1];
         if (a == null || b == null) continue;
-        canvas.drawLine(
-          Offset((a.dx - _imageOffset.dx) * scaleX, (a.dy - _imageOffset.dy) * scaleY),
-          Offset((b.dx - _imageOffset.dx) * scaleX, (b.dy - _imageOffset.dy) * scaleY),
-          paint,
-        );
+        canvas.drawLine(toImage(a), toImage(b), paint);
       }
     }
 
@@ -332,7 +375,8 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
                   LayoutBuilder(
                     builder: (context, constraints) {
                       _previewWidth = constraints.maxWidth;
-                      _previewHeight = _previewWidth * 0.6;
+                      _previewHeight = _previewWidth;
+                      final imageSize = _imageSize;
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
@@ -351,43 +395,65 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
                           ),
                           const SizedBox(height: 4),
                           ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius:
+                                BorderRadius.circular(_previewCornerRadius),
                             child: SizedBox(
                               width: _previewWidth,
                               height: _previewHeight,
-                              child: GestureDetector(
-                                onPanStart: (d) {
-                                  if (_drawMode) {
-                                    setState(() {
-                                      _drawPaths.add([d.localPosition]);
-                                    });
-                                  }
-                                },
-                                onPanUpdate: (d) {
-                                  setState(() {
-                                    if (_drawMode) {
-                                      _drawPaths.last.add(d.localPosition);
-                                    } else {
-                                      _imageOffset += d.delta;
-                                    }
-                                  });
-                                },
-                                onPanEnd: (_) {
-                                  if (_drawMode) _drawPaths.last.add(null);
-                                },
-                                child: CustomPaint(
-                                  foregroundPainter: _DrawPainter(_drawPaths),
-                                  child: Transform.translate(
-                                    offset: _imageOffset,
-                                    child: Image.memory(
-                                      widget.screenshotBytes,
-                                      fit: BoxFit.cover,
-                                      width: _previewWidth,
-                                      height: _previewHeight,
+                              child: _screenshotUnreadable
+                                  ? Center(
+                                      child: Text(
+                                        "The screenshot couldn't be loaded, "
+                                        "so it won't be attached.",
+                                        textAlign: TextAlign.center,
+                                        style: GoogleFonts.ibmPlexMono(
+                                          fontSize: 12,
+                                          color: kCosmicWarning,
+                                        ),
+                                      ),
+                                    )
+                                  : imageSize == null
+                                  ? null
+                                  : GestureDetector(
+                                      onPanStart: (d) {
+                                        if (_drawMode) {
+                                          setState(() {
+                                            _drawPaths.add([d.localPosition]);
+                                          });
+                                        }
+                                      },
+                                      onPanUpdate: (d) {
+                                        setState(() {
+                                          if (_drawMode) {
+                                            _drawPaths.last
+                                                .add(d.localPosition);
+                                          } else {
+                                            _imageOffset += d.delta;
+                                          }
+                                        });
+                                      },
+                                      onPanEnd: (_) {
+                                        if (_drawMode) _drawPaths.last.add(null);
+                                      },
+                                      child: CustomPaint(
+                                        // Clipped to the image: strokes beside it
+                                        // fall outside the sent screenshot.
+                                        foregroundPainter: _DrawPainter(
+                                          _drawPaths,
+                                          _shownRect(imageSize)
+                                              .shift(_imageOffset),
+                                        ),
+                                        child: Transform.translate(
+                                          offset: _imageOffset,
+                                          child: Image.memory(
+                                            widget.screenshotBytes,
+                                            fit: BoxFit.contain,
+                                            width: _previewWidth,
+                                            height: _previewHeight,
+                                          ),
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ),
-                              ),
                             ),
                           ),
                         ],
@@ -657,6 +723,8 @@ class _TypeButton extends StatelessWidget {
   }
 }
 
+const _previewCornerRadius = 12.0;
+
 final _unfocusedBorder = OutlineInputBorder(
   borderRadius: BorderRadius.circular(12),
   borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
@@ -670,10 +738,12 @@ Paint _strokeAnnotationPaint() => Paint()
 
 class _DrawPainter extends CustomPainter {
   final List<List<Offset?>> paths;
-  _DrawPainter(this.paths);
+  final Rect clip;
+  _DrawPainter(this.paths, this.clip);
 
   @override
   void paint(Canvas canvas, Size size) {
+    canvas.clipRect(clip);
     final paint = _strokeAnnotationPaint();
     for (final path in paths) {
       for (int i = 0; i < path.length - 1; i++) {
@@ -686,5 +756,6 @@ class _DrawPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _DrawPainter oldDelegate) => paths != oldDelegate.paths;
+  bool shouldRepaint(covariant _DrawPainter oldDelegate) => 
+      paths != oldDelegate.paths || clip != oldDelegate.clip;
 }
