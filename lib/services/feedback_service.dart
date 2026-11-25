@@ -32,6 +32,10 @@ class FeedbackService {
   static const _boxName = 'feedback_worker_queue';
   static const _maxQueueSize = 20;
 
+  /// The box is read whole on open, dead frames included, so compact after any
+  /// delete or overwrite to keep the file near its live size (#495).
+  static bool _compactWhenAnyDeleted(int entries, int deletedEntries) => deletedEntries > 0;
+
   static final _idRng = Random.secure();
 
   /// 128 random bits, hex — stable for the life of the queued item (#307).
@@ -92,7 +96,11 @@ class FeedbackService {
       return null;
     }
     try {
-      final box = await Hive.openBox(_boxName, encryptionCipher: keys.cipher);
+      final box = await Hive.openBox(
+        _boxName,
+        encryptionCipher: keys.cipher,
+        compactionStrategy: _compactWhenAnyDeleted,
+      );
       return await action(box, keys.hmacKey);
     } on HiveError catch (e, stack) {
       gameLogger.e('FeedbackService.$opLabel: HiveError', error: e, stackTrace: stack);
@@ -461,12 +469,12 @@ class FeedbackService {
         keysToDelete.add(key);
       }
     }
-    for (final key in keysToDelete) {
-      await box.delete(key);
-    }
+    await box.deleteAll(keysToDelete);
     if (keysToDelete.isNotEmpty) {
       gameLogger.i('FeedbackService: deleted ${keysToDelete.length} stale item(s)');
     }
+    // Heals a file bloated by dead frames before #495; a no-op when none are dead.
+    await box.compact();
   }
 
   bool _isExpired(PendingFeedback item, int ttlDays) =>
@@ -475,16 +483,21 @@ class FeedbackService {
   /// Returns whether [item] was persisted.
   Future<bool> _enqueue(PendingFeedback item) async {
     final stored = await _withBox<bool>('_enqueue', (box, hmacKey) async {
-      // Enforce max queue size — drop oldest by createdAt if full. Hive
-      // iterates box.keys in sorted-key order, not insertion order, so this
-      // cannot use box.deleteAt(0) now that ids are random hex (SEC-01/C1)
-      // instead of monotonically increasing timestamp strings.
-      while (box.length >= _maxQueueSize) {
+      // Enforce max queue size and kMaxFeedbackQueueBytes — drop oldest by
+      // createdAt until the new entry fits. Hive iterates box.keys in
+      // sorted-key order, not insertion order, so this cannot use
+      // box.deleteAt(0) now that ids are random hex (SEC-01/C1) instead of
+      // monotonically increasing timestamp strings.
+      final entry = item.toMap(hmacKey);
+      final entryBytes = _approxBytes(entry);
+      while (true) {
         dynamic oldestKey;
         DateTime? oldestCreatedAt;
+        var queuedBytes = 0;
         for (final key in box.keys) {
           final raw = box.get(key);
           if (raw is! Map) continue;
+          queuedBytes += _approxBytes(raw);
           final createdAt = DateTime.tryParse(raw['createdAt'] as String? ?? '');
           if (createdAt == null) continue;
           if (oldestCreatedAt == null || createdAt.isBefore(oldestCreatedAt)) {
@@ -492,14 +505,23 @@ class FeedbackService {
             oldestCreatedAt = createdAt;
           }
         }
+        if (box.length < _maxQueueSize &&
+            queuedBytes + entryBytes <= kMaxFeedbackQueueBytes) {
+          break;
+        }
         if (oldestKey == null) break;
         await box.delete(oldestKey);
       }
 
-      await box.put(item.id, item.toMap(hmacKey));
+      await box.put(item.id, entry);
       gameLogger.d('FeedbackService: queued item ${item.id}');
       return true;
     }, logGenericAsError: true);
     return stored ?? false;
   }
+
+  /// Approximate stored size of a queue entry: its string fields, dominated by
+  /// the base64 screenshot.
+  static int _approxBytes(Map entry) =>
+      entry.values.fold(0, (sum, v) => v is String ? sum + v.length : sum);
 }

@@ -523,6 +523,81 @@ void main() {
       expect(messages.contains('queued msg 0'), isFalse);
     });
 
+    test('enforces kMaxFeedbackQueueBytes — evicts oldest when total would exceed it',
+        () async {
+      final client = MockClient((_) async => http.Response('', 503));
+      var now = DateTime(2026, 1, 1);
+      final service = FeedbackService(
+        workerUrl: 'https://example.com/feedback',
+        httpClient: client,
+        cipher: _testCipher,
+        hmacKey: _testKey,
+        now: () => now,
+      );
+      final screenshot = 'A' * kMaxScreenshotB64Bytes;
+      final submitted = kMaxFeedbackQueueBytes ~/ kMaxScreenshotB64Bytes + 1;
+
+      for (int i = 0; i < submitted; i++) {
+        await service.submit(
+          type: 'bug',
+          message: 'large msg $i',
+          screenshotB64: screenshot,
+          appVersion: '1.0.0+1',
+          os: 'android',
+          device: 'test',
+        );
+        now = now.add(const Duration(minutes: 1));
+      }
+
+      final box = await Hive.openBox('feedback_worker_queue', encryptionCipher: _testCipher);
+      final screenshotBytes = box.values
+          .map((v) => ((v as Map)['screenshotB64'] as String).length)
+          .fold(0, (a, b) => a + b);
+      expect(screenshotBytes, lessThanOrEqualTo(kMaxFeedbackQueueBytes));
+      expect(box.length, lessThan(submitted));
+      final messages = box.values.map((v) => (v as Map)['message']).toSet();
+      expect(messages, contains('large msg ${submitted - 1}'));
+      expect(messages, isNot(contains('large msg 0')));
+      expect(
+        File(box.path!).lengthSync(),
+        lessThan(kMaxFeedbackQueueBytes + kMaxScreenshotB64Bytes),
+      );
+    });
+
+    test('compacts the box file after queued items are sent', () async {
+      var online = false;
+      final client = MockClient((_) async {
+        if (!online) throw const SocketException('offline');
+        return http.Response('', 201);
+      });
+      final service = FeedbackService(
+        workerUrl: 'https://example.com/feedback',
+        httpClient: client,
+        cipher: _testCipher,
+        hmacKey: _testKey,
+      );
+      final screenshot = 'A' * kMaxScreenshotB64Bytes;
+
+      // The service must open the box first: the test then shares its
+      // instance, compaction strategy included.
+      for (int i = 0; i < 3; i++) {
+        await service.submit(
+          type: 'bug',
+          message: 'large msg $i',
+          screenshotB64: screenshot,
+          appVersion: '1.0.0+1',
+          os: 'android',
+          device: 'test',
+        );
+      }
+      online = true;
+      await service.flushQueue();
+
+      final box = await Hive.openBox('feedback_worker_queue', encryptionCipher: _testCipher);
+      expect(box.length, 0);
+      expect(File(box.path!).lengthSync(), lessThan(kMaxScreenshotB64Bytes));
+    });
+
     test('skips POST and does not enqueue when message is too short', () async {
       var posted = false;
       final client = MockClient((_) async {

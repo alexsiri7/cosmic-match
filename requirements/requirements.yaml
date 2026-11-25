@@ -317,13 +317,14 @@ requirements:
 
   - id: CM-025
     title: Offline feedback queue
-    statement: "When a feedback submission fails retryably, the system shall persist it to an encrypted, HMAC-signed Hive queue capped at 20 items (evicting the oldest when full), and when connectivity is regained, the system shall flush the queue, deleting items that send successfully and skipping — not aborting on — corrupt entries."
+    statement: "When a feedback submission fails retryably, the system shall persist it to an encrypted, HMAC-signed Hive queue capped at 20 items and about 10 MB in total (`kMaxFeedbackQueueBytes`), evicting the oldest when either cap would be exceeded, and when connectivity is regained, the system shall flush the queue, deleting items that send successfully and skipping — not aborting on — corrupt entries."
     category: functional
     priority: must
     status: active
-    source: back-ported
+    source: "back-ported; issue #495 (queue byte cap)"
     acceptance:
       - "A failed submit lands in box 'feedback_worker_queue'; the 21st enqueue evicts the oldest entry"
+      - "Enqueuing an item that would push the queue's total past `kMaxFeedbackQueueBytes` evicts the oldest entries until it fits; the box file is compacted after deletions so it stays near its live size (#495)"
       - "A connectivity-restored event triggers flushQueue exactly once at a time (re-entrancy guard)"
       - "A single malformed/tampered row is deleted and the rest of the queue still flushes"
       - "A flush the rate limiter stops during its cooldown schedules another flush for when the cooldown expires, so the queue drains one item per cooldown without further connectivity events; a flush stopped by the hourly cap waits for the next connectivity event"
