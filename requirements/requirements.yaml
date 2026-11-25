@@ -357,6 +357,7 @@ requirements:
       - "The sheet shows 'Try again in N seconds' and disables Submit while N > 0"
       - "Every POST to the worker is charged, including a failed direct POST whose item is queued and each offline-queue flush POST; a flush stops once the limiter refuses and leaves the remaining items queued (#306)"
       - "A submission's limit check and its charge are one step: overlapping submit and flush attempts cannot both pass on the same allowed state (#491)"
+      - "Liveness is decided by the sign of the elapsed time since the stored timestamp, truncated toward zero: when the clock reads a whole minute or more before the hourly window's start, the window counts as expired and resets; when it reads a whole second or more before the last submission, no cooldown applies. A rollback that leaves the clock reading later than that keeps the window or cooldown live and lengthens its remaining real-world time by the rollback amount (#492)"
 
   - id: CM-028
     title: Manual feedback-queue clearing
