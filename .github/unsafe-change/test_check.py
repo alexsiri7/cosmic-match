@@ -28,6 +28,24 @@ def ev(files, contents=None):
     return check.evaluate(files, POLICY, lambda p, side: contents.get((p, side)))
 
 
+def lock(**versions):
+    """A pubspec.lock with hosted packages {name: version} (or (version, url))."""
+    out = "packages:\n"
+    for name, v in versions.items():
+        v, url = v if isinstance(v, tuple) else (v, "https://pub.dev")
+        out += ('  %s:\n    dependency: "direct main"\n    description:\n      name: %s\n'
+                '      sha256: "%s"\n      url: "%s"\n    source: hosted\n    version: "%s"\n'
+                % (name, name, "ab" + v, url, v))
+    return out + 'sdks:\n  dart: ">=3.0.0 <4.0.0"\n'
+
+
+def git_lock(name, commit):
+    """A pubspec.lock with one git package pinned to `commit`."""
+    return ('packages:\n  %s:\n    dependency: "direct main"\n    description:\n      path: "."\n'
+            '      ref: main\n      resolved-ref: "%s"\n      url: "https://github.com/a/%s.git"\n'
+            '    source: git\n    version: "1.0.0"\n' % (name, commit, name))
+
+
 SEED = added(
     "-- Seed the first nebula level. We never GRANT anything here.",
     "INSERT INTO levels (key, name, target_score, enabled, note)",
@@ -149,6 +167,14 @@ class Fails(unittest.TestCase):
         for path, base, head, why in cases:
             self.assertFlags([f(path, "modified", added("x"))], {(path, "base"): base, (path, "head"): head}, why)
 
+    def test_pubspec_upgrade_with_its_lockfile_passes(self):
+        pubspec = "dependencies:\n  flame: ^1.0.0\n"
+        self.assertEqual(ev([f("pubspec.yaml", "modified", added("x")), f("pubspec.lock", "modified", added("x"))], {
+            ("pubspec.yaml", "base"): pubspec, ("pubspec.yaml", "head"): pubspec.replace("1.0.0", "1.1.0"),
+            ("pubspec.lock", "base"): lock(flame="1.0.0"),
+            ("pubspec.lock", "head"): lock(flame="1.1.0", ordered_set="1.1.0"),
+        }), [])
+
     def test_bumps_in_other_ecosystems_pass(self):
         for path, base, head in [
             ("requirements.txt", "fastapi==0.1\nPyYAML>=6\n", "fastapi==0.2\npyyaml>=6.0.2\n"),
@@ -156,8 +182,97 @@ class Fails(unittest.TestCase):
              "certifi==2 \\\n    --hash=sha256:bb \\\n    --hash=sha256:cc\n    # via requests\n"),
             ("go.mod", "module m\n\nrequire golang.org/x/net v0.1.0\n", "module m\n\nrequire golang.org/x/net v0.2.0\n"),
             ("pubspec.yaml", "dependencies:\n  flame: ^1.0.0\n", "dependencies:\n  flame: ^1.1.0\n"),
+            ("requirements.txt", "fastapi==0.110.0rc1\n", "fastapi==0.110.0\n"),
+            ("requirements.txt", "fastapi==0.110.0.dev2\n", "fastapi==0.110.0a1\n"),
+            ("requirements.txt", "fastapi==0.110.0\n", "fastapi==0.110.0.post1\n"),
+            ("requirements.txt", "fastapi==1.0\n", "fastapi==1.0-1\n"),
+            ("requirements.txt", "fastapi==1.0a1\n", "fastapi==1.0b1\n"),
+            ("requirements.txt", "fastapi==1.0b1\n", "fastapi==1.0rc1\n"),
+            ("requirements.txt", "fastapi==1.0a1\n", "fastapi==1.0-a1\n"),
+            ("requirements.txt", "fastapi==1.0-a1\n", "fastapi==1.0a1\n"),
+            ("requirements.txt", "fastapi==1.0rc1\n", "fastapi==1.0-rc1\n"),
+            ("requirements.txt", "fastapi==1.0-rc1\n", "fastapi==1.0rc1\n"),
+            ("Cargo.toml", '[workspace.dependencies]\nserde = "1.0.1"\n\n[dependencies]\nserde = { workspace = true }\n',
+             '[workspace.dependencies]\nserde = "1.0.2"\n\n[dependencies]\nserde = { workspace = true }\n'),
         ]:
             self.assertEqual(ev([f(path, "modified", added("x"))], {(path, "base"): base, (path, "head"): head}), [], path)
+
+    def test_dependency_downgrades_fail(self):
+        hosted = "dependencies:\n  flame:\n    version: ^1.1.0\n    hosted: https://pub.dev\n"
+        for path, base, head in [
+            ("Cargo.toml", '[dependencies]\nserde = "1.0.2"\n', '[dependencies]\nserde = "1.0.1"\n'),
+            ("Cargo.toml", '[dependencies]\ntokio = { version = "1.5" }\n', '[dependencies]\ntokio = { version = "1.4" }\n'),
+            ("package.json", '{"dependencies": {"react": "^18.3.1"}}', '{"dependencies": {"react": "^18.2.0"}}'),
+            ("requirements.txt", "fastapi==0.2\n", "fastapi==0.1\n"),
+            ("pyproject.toml", '[project]\ndependencies = ["fastapi>=0.2"]\n', '[project]\ndependencies = ["fastapi>=0.1"]\n'),
+            ("go.mod", "module m\n\nrequire golang.org/x/net v0.2.0\n", "module m\n\nrequire golang.org/x/net v0.1.0\n"),
+            ("pubspec.yaml", "dependencies:\n  flame: ^1.1.0\n", "dependencies:\n  flame: ^1.0.0\n"),
+            ("pubspec.yaml", "dependencies:\n  flame: ^1.1.0\n", "dependencies:\n  flame: any\n"),
+            ("pubspec.yaml", hosted, hosted.replace("^1.1.0", "^1.0.0")),
+            ("pubspec.yaml", "dependencies:\n  flame: ^2.0.0\n", "dependencies:\n  flame: ^2.0.0-rc1\n"),
+            ("requirements.txt", "fastapi==2.0\n", "fastapi==1.0.dev5\n"),
+            ("requirements.txt", "fastapi==1.0\n", "fastapi==1.0rc1\n"),
+            ("requirements.txt", "fastapi==1.0-1\n", "fastapi==1.0\n"),
+            ("requirements.txt", "fastapi==1.0rc1\n", "fastapi==1.0b1\n"),
+            ("requirements.txt", "fastapi==1.0b1\n", "fastapi==1.0a1\n"),
+            ("package.json", '{"dependencies": {"x": "^1.0.0"}}', '{"dependencies": {"x": "^1.0.0-1"}}'),
+            ("Cargo.toml", '[workspace.dependencies]\nserde = "1.0.200"\n\n[dependencies]\nserde = { workspace = true }\n',
+             '[workspace.dependencies]\nserde = "1.0.5"\n\n[dependencies]\nserde = { workspace = true }\n'),
+        ]:
+            self.assertFlags([f(path, "modified", added("x"))], {(path, "base"): base, (path, "head"): head},
+                             "downgrades dependencies")
+
+    def test_pubspec_lock_without_pubspec_yaml_fails(self):
+        contents = {("pubspec.lock", "base"): lock(flame="1.0.0"), ("pubspec.lock", "head"): lock(flame="1.1.0")}
+        self.assertFlags([f("pubspec.lock", "modified", added("x"))], contents, "without a change to pubspec.yaml")
+        contents = {("app/pubspec.lock", "base"): lock(flame="1.0.0"), ("app/pubspec.lock", "head"): lock(flame="1.1.0"),
+                    ("pubspec.yaml", "base"): "name: x\n", ("pubspec.yaml", "head"): "name: y\n"}
+        self.assertFlags([f("pubspec.yaml", "modified", added("x")), f("app/pubspec.lock", "modified", added("x"))],
+                         contents, "without a change to app/pubspec.yaml")
+
+    def test_pubspec_lock_downgrades_and_repoints_fail(self):
+        pubspec = "dependencies:\n  flame: ^1.0.0\n"
+        for base, head, why in [
+            (lock(flame="1.1.0"), lock(flame="1.0.0"), "downgrades locked packages: flame (1.1.0 -> 1.0.0)"),
+            (lock(flame="1.1.0"), lock(flame=("1.1.0", "https://evil.example")), "new source"),
+            (lock(flame="1.1.0"), "packages: [", "could not parse the lockfile"),
+            (git_lock("flame", "aaa"), git_lock("flame", "bbb"), "points locked packages at a new source: flame"),
+        ]:
+            self.assertFlags([f("pubspec.yaml", "modified", added("x")), f("pubspec.lock", "modified", added("x"))], {
+                ("pubspec.yaml", "base"): pubspec, ("pubspec.yaml", "head"): pubspec.replace("1.0.0", "1.1.0"),
+                ("pubspec.lock", "base"): base, ("pubspec.lock", "head"): head,
+            }, why)
+
+    def test_renaming_the_lockfile_to_a_manifest_still_checks_its_dependencies(self):
+        rename = f("tool/pubspec.yaml", "renamed", added("x"), previous_filename="pubspec.lock")
+        self.assertFlags([rename, f("pubspec.yaml", "modified", added("x"))], {
+            ("pubspec.lock", "base"): lock(flame="1.0.0"),
+            ("tool/pubspec.yaml", "head"): "dependencies:\n  evil_pkg: ^1.0.0\n",
+            ("pubspec.yaml", "base"): "name: x\n", ("pubspec.yaml", "head"): "name: y\n",
+        }, "tool/pubspec.yaml: adds new dependencies: evil_pkg")
+
+    def test_renaming_a_manifest_to_a_lockfile_path_still_checks_it_as_that_manifest(self):
+        rename = f("sub/pubspec.lock", "renamed", added("x"), previous_filename="package.json")
+        self.assertFlags([rename, f("sub/pubspec.yaml", "modified", added("x"))], {
+            ("package.json", "base"): '{"dependencies": {"left-pad": "^1.1.0"}}',
+            ("sub/pubspec.lock", "head"): '{"dependencies": {"left-pad": "^1.0.0"}}',
+            ("sub/pubspec.yaml", "base"): "name: x\n", ("sub/pubspec.yaml", "head"): "name: y\n",
+        }, "package.json: downgrades dependencies: left-pad (^1.1.0 -> ^1.0.0)")
+
+    def test_a_new_workspace_inherited_dependency_fails(self):
+        member = "crates/m/Cargo.toml"
+        for base in ['[dependencies]\nserde = { workspace = true }\n', None]:
+            self.assertFlags([f(member, "modified" if base else "added", added("x"))], {
+                (member, "base"): base,
+                (member, "head"): '[dependencies]\nserde = { workspace = true }\nevil = { workspace = true }\n',
+            }, "adds new dependencies: evil")
+
+    def test_switching_a_member_dependency_to_or_from_workspace_inheritance_fails(self):
+        member = "crates/m/Cargo.toml"
+        pinned, inherited = '[dependencies]\nserde = "1.0.200"\n', '[dependencies]\nserde = { workspace = true }\n'
+        for base, head, change in [(pinned, inherited, "1.0.200 -> workspace"), (inherited, pinned, "workspace -> 1.0.200")]:
+            self.assertFlags([f(member, "modified", added("x"))], {(member, "base"): base, (member, "head"): head},
+                             "%s: switches dependencies to or from workspace inheritance: serde (%s)" % (member, change))
 
     def test_a_new_manifest_with_dependencies_fails_and_an_unreadable_one_fails_closed(self):
         self.assertFlags([f("crates/x/Cargo.toml", patch=added("x"))], {("crates/x/Cargo.toml", "head"): '[dependencies]\nx = "1"\n'}, "new dependencies")
