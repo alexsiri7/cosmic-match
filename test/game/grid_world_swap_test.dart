@@ -1,4 +1,4 @@
-// Tests for the logical state mutations in GridWorld._swapTiles via the
+// Tests for the logical state mutations in GridWorld's tile swap via the
 // public swapTilesForTest() method.  No Flame engine or widget tree needed.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:cosmic_match/game/world/grid_world.dart';
@@ -12,7 +12,7 @@ void main() {
       world = GridWorld();
       world.grid = List.generate(
           GridWorld.cols, (_) => List.generate(GridWorld.rows, (_) => null));
-      // tiles matrix is required by _swapTiles but we leave it null for
+      // tiles matrix is required by swapTilesForTest but we leave it null for
       // pure-logic tests; the null-safe swap path still exercises grid and
       // coordinate mutations correctly.
       world.tiles = List.generate(
