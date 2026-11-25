@@ -284,7 +284,7 @@ coverage:
   - test/services/rate_limit_service_test.dart
   - test/services/feedback_service_test.dart
   - test/screens/feedback_sheet_test.dart
-  notes: Cooldown, hourly cap, fail-open, countdown text and per-POST charging asserted; statement says 'rolling hour' but code uses a fixed window from first submission.
+  notes: Cooldown, hourly cap, fail-open, countdown text and per-POST charging asserted.
 - id: CM-028
   status: covered
   code_paths:

@@ -346,7 +346,7 @@ requirements:
 
   - id: CM-027
     title: Feedback rate limiting
-    statement: "When the player attempts a feedback submission, the system shall block it during a 30-second post-submission cooldown or after 5 submissions in a rolling hour, display a live cooldown countdown in the sheet, and fail open (allow the submission) on any rate-limit storage error."
+    statement: "When the player attempts a feedback submission, the system shall block it during a 30-second post-submission cooldown or after 5 submissions in a fixed 60-minute window that opens at the first submission made while no window is open, display a live cooldown countdown in the sheet, and fail open (allow the submission) on any rate-limit storage error."
     category: functional
     priority: must
     status: active

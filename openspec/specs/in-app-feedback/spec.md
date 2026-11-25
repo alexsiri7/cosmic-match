@@ -128,7 +128,7 @@ At every launch, and whenever the queue is flushed, queued reports older than 7 
 
 ### Requirement: Feedback is rate limited per device
 
-The system SHALL block a submission within 30 seconds of the previous one, and after 5 submissions in a rolling hour, showing a live "Try again in N seconds" countdown while blocked. If the rate-limit record cannot be read or written, the submission SHALL be allowed.
+The system SHALL block a submission within 30 seconds of the previous one, and after 5 submissions in a fixed 60-minute window that opens at the first submission made while no window is open, showing a live "Try again in N seconds" countdown while blocked. If the rate-limit record cannot be read or written, the submission SHALL be allowed.
 
 #### Scenario: Sixth report in an hour
 - GIVEN five reports sent in the last 40 minutes
