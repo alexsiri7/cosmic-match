@@ -148,10 +148,6 @@ class FeedbackService {
   }) async {
     // Log attempt (not content) for rate-limit analysis (SEC-RPT-008).
     gameLogger.d('FeedbackService.submit: attempt type=$type');
-    if (await _rateLimitRefusal('submit') != null) {
-      return (outcome: FeedbackOutcome.rateLimited, issueNumber: null);
-    }
-
     final workerUri = _workerUri;
     if (workerUri == null) {
       gameLogger.w('FeedbackService.submit: no valid workerUrl — skipping');
@@ -197,7 +193,9 @@ class FeedbackService {
 
     // Every POST is charged, even one that fails and is queued; otherwise
     // toggling connectivity bypasses the limiter (#306).
-    await _rateLimitService?.recordSubmission();
+    if (await _rateLimitRefusal('submit') != null) {
+      return (outcome: FeedbackOutcome.rateLimited, issueNumber: null);
+    }
     final result = await _postToWorker(workerUri, item);
     if (result.accepted) {
       return (outcome: FeedbackOutcome.sent, issueNumber: result.issueNumber);
@@ -217,11 +215,12 @@ class FeedbackService {
   static const FeedbackResult _queued =
       (outcome: FeedbackOutcome.queued, issueNumber: null);
 
-  /// Returns the limiter's refusal, or null when the POST may proceed.
+  /// Returns the limiter's refusal, or null when the POST may proceed and has
+  /// been charged to the limiter.
   Future<RateLimitStatus?> _rateLimitRefusal(String opLabel) async {
     final rl = _rateLimitService;
     if (rl == null) return null;
-    final status = await rl.checkStatus();
+    final status = await rl.tryAcquire();
     if (status.allowed) return null;
     gameLogger.w(
       'FeedbackService.$opLabel: rate-limited — '
@@ -272,7 +271,6 @@ class FeedbackService {
               _scheduleRetryFlush(refusal.cooldownSeconds);
               break;
             }
-            await _rateLimitService?.recordSubmission();
             final result = await _postToWorker(workerUri, item);
             if (result.done) {
               await box.delete(key);

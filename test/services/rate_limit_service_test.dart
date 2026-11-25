@@ -98,28 +98,44 @@ void main() {
       expect(status.hourlyRemaining, kFeedbackMaxPerHour);
     });
 
-    test('recordSubmission persists last-submit timestamp', () async {
-      await service.recordSubmission();
-      expect(storage.containsKey('feedback_last_submit_ms'), isTrue);
+    test('tryAcquire records the submission when allowed', () async {
+      final status = await service.tryAcquire();
+      expect(status.allowed, isTrue);
       expect(
         storage['feedback_last_submit_ms'],
         fixedNow.millisecondsSinceEpoch.toString(),
       );
-    });
-
-    test('recordSubmission increments hourly count', () async {
-      await service.recordSubmission();
       final window =
           jsonDecode(storage['feedback_hour_window']!) as Map<String, dynamic>;
       expect(window['count'], 1);
-
-      await service.recordSubmission();
-      final window2 =
-          jsonDecode(storage['feedback_hour_window']!) as Map<String, dynamic>;
-      expect(window2['count'], 2);
     });
 
-    test('recordSubmission resets hourly count when window is stale', () async {
+    test('tryAcquire records nothing when refused', () async {
+      final lastMs = fixedNow
+          .subtract(const Duration(seconds: 10))
+          .millisecondsSinceEpoch
+          .toString();
+      storage['feedback_last_submit_ms'] = lastMs;
+
+      final status = await service.tryAcquire();
+      expect(status.allowed, isFalse);
+      expect(storage['feedback_last_submit_ms'], lastMs);
+      expect(storage.containsKey('feedback_hour_window'), isFalse);
+    });
+
+    test('tryAcquire increments the hourly count of a live window', () async {
+      final windowStart =
+          fixedNow.subtract(const Duration(minutes: 30)).toIso8601String();
+      storage['feedback_hour_window'] =
+          jsonEncode({'count': 2, 'windowStart': windowStart});
+
+      await service.tryAcquire();
+      final window =
+          jsonDecode(storage['feedback_hour_window']!) as Map<String, dynamic>;
+      expect(window, {'count': 3, 'windowStart': windowStart});
+    });
+
+    test('tryAcquire resets hourly count when window is stale', () async {
       storage['feedback_hour_window'] = jsonEncode({
         'count': 4,
         'windowStart': fixedNow
@@ -127,7 +143,20 @@ void main() {
             .toIso8601String(),
       });
 
-      await service.recordSubmission();
+      await service.tryAcquire();
+      final window =
+          jsonDecode(storage['feedback_hour_window']!) as Map<String, dynamic>;
+      expect(window['count'], 1);
+    });
+
+    test('overlapping tryAcquire calls admit only one submission (#491)',
+        () async {
+      final statuses = await Future.wait([
+        service.tryAcquire(),
+        service.tryAcquire(),
+      ]);
+
+      expect(statuses.where((s) => s.allowed), hasLength(1));
       final window =
           jsonDecode(storage['feedback_hour_window']!) as Map<String, dynamic>;
       expect(window['count'], 1);
@@ -186,11 +215,12 @@ void main() {
       expect(status.hourlyRemaining, kFeedbackMaxPerHour);
     });
 
-    test('recordSubmission swallows storage write errors', () async {
+    test('tryAcquire fails open when storage throws', () async {
       final throwingService =
           RateLimitService(testStorage: ThrowingStorage(), now: () => fixedNow);
 
-      await expectLater(throwingService.recordSubmission(), completes);
+      final status = await throwingService.tryAcquire();
+      expect(status.allowed, isTrue);
     });
 
     test('checkStatus allowed when elapsed equals the cooldown exactly',
