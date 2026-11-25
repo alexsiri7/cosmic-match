@@ -98,7 +98,8 @@ sensitive_path_exempt:
 #    release < post, `1.0-1` is 1.0.post1); a constraint with no lower bound
 #    counts as zero. A Cargo `{ workspace = true }` entry is a dependency
 #    like any other, but its version is judged by its
-#    [workspace.dependencies] entry. Edits to package.json
+#    [workspace.dependencies] entry; switching a member's entry between a
+#    stated version and inheritance fails. Edits to package.json
 #    "scripts" and Cargo.toml [patch]/[replace]/build fail too. A
 #    requirements*.txt is what pip installs, so a pip-compile
 #    --generate-hashes lock is judged like any other: changed hashes pass, a

@@ -257,11 +257,13 @@ def _pubspec(text: str) -> tuple[Deps, dict]:
     return deps, {"dependency_overrides": doc.get("dependency_overrides")}
 
 
+def _parser(path: str):
+    return {"Cargo.toml": _cargo, "package.json": _npm, "pyproject.toml": _pyproject,
+            "go.mod": _gomod, "pubspec.yaml": _pubspec}.get(path.rsplit("/", 1)[-1], _requirements)
+
+
 def parse_manifest(path: str, text: str) -> tuple[Deps, dict]:
-    base = path.rsplit("/", 1)[-1]
-    parser = {"Cargo.toml": _cargo, "package.json": _npm, "pyproject.toml": _pyproject,
-              "go.mod": _gomod, "pubspec.yaml": _pubspec}.get(base, _requirements)
-    return parser(text)
+    return _parser(path)(text)
 
 
 # The lookbehind keeps digits inside a word (the 1 of `rc1`) from reading as a version.
@@ -317,10 +319,14 @@ def floor(constraint: str | None, pep440: bool = False) -> tuple:
     return best
 
 
+def _shown(constraint: str | None) -> str:
+    return "workspace" if constraint is None else constraint or "any"
+
+
 def _downgrades(before: dict, after: dict, pep440: bool = False) -> list[str]:
     """`name (old -> new)` for each key in both {(name, ...): constraint} maps
     whose floor went down; a None constraint makes no claim either way."""
-    return sorted("%s (%s -> %s)" % (k[0], before[k] or "any", after[k] or "any")
+    return sorted("%s (%s -> %s)" % (k[0], _shown(before[k]), _shown(after[k]))
                   for k in before.keys() & after.keys()
                   if None not in (before[k], after[k]) and floor(after[k], pep440) < floor(before[k], pep440))
 
@@ -345,8 +351,7 @@ def dependency_problems(path: str, base_text: str | None, head_text: str | None)
     except Exception as e:  # noqa: BLE001 — anything unparsable fails closed
         return ["%s: could not parse the manifest (%s)" % (path, type(e).__name__)]
     problems = []
-    base = path.rsplit("/", 1)[-1]
-    pep440 = base == "pyproject.toml" or bool(REQUIREMENTS_RE.fullmatch(base))
+    pep440 = _parser(path) in (_pyproject, _requirements)
     old, cur = _lowest(before[0], pep440), _lowest(after[0], pep440)
     old_names = {n for n, _ in old}
     new = sorted(cur.keys() - old.keys())
@@ -359,6 +364,11 @@ def dependency_problems(path: str, base_text: str | None, head_text: str | None)
     downgraded = _downgrades(old, cur, pep440)
     if downgraded:
         problems.append("%s: downgrades dependencies: %s" % (path, ", ".join(downgraded)))
+    # a member's inherited version is in the root manifest, which this PR may not touch
+    switched = sorted("%s (%s -> %s)" % (k[0], _shown(old[k]), _shown(cur[k]))
+                      for k in old.keys() & cur.keys() if (old[k] is None) != (cur[k] is None))
+    if switched:
+        problems.append("%s: switches dependencies to or from workspace inheritance: %s" % (path, ", ".join(switched)))
     changed = sorted(k for k, v in after[1].items() if v not in (None, [], {}, "") and v != before[1].get(k))
     if changed:
         problems.append("%s: changes %s" % (path, ", ".join(changed)))

@@ -188,7 +188,10 @@ class Fails(unittest.TestCase):
             ("requirements.txt", "fastapi==1.0\n", "fastapi==1.0-1\n"),
             ("requirements.txt", "fastapi==1.0a1\n", "fastapi==1.0b1\n"),
             ("requirements.txt", "fastapi==1.0b1\n", "fastapi==1.0rc1\n"),
-            ("crates/m/Cargo.toml", '[dependencies]\nserde = "1.0.1"\n', '[dependencies]\nserde = { workspace = true }\n'),
+            ("requirements.txt", "fastapi==1.0a1\n", "fastapi==1.0-a1\n"),
+            ("requirements.txt", "fastapi==1.0-a1\n", "fastapi==1.0a1\n"),
+            ("requirements.txt", "fastapi==1.0rc1\n", "fastapi==1.0-rc1\n"),
+            ("requirements.txt", "fastapi==1.0-rc1\n", "fastapi==1.0rc1\n"),
             ("Cargo.toml", '[workspace.dependencies]\nserde = "1.0.1"\n\n[dependencies]\nserde = { workspace = true }\n',
              '[workspace.dependencies]\nserde = "1.0.2"\n\n[dependencies]\nserde = { workspace = true }\n'),
         ]:
@@ -263,6 +266,13 @@ class Fails(unittest.TestCase):
                 (member, "base"): base,
                 (member, "head"): '[dependencies]\nserde = { workspace = true }\nevil = { workspace = true }\n',
             }, "adds new dependencies: evil")
+
+    def test_switching_a_member_dependency_to_or_from_workspace_inheritance_fails(self):
+        member = "crates/m/Cargo.toml"
+        pinned, inherited = '[dependencies]\nserde = "1.0.200"\n', '[dependencies]\nserde = { workspace = true }\n'
+        for base, head, change in [(pinned, inherited, "1.0.200 -> workspace"), (inherited, pinned, "workspace -> 1.0.200")]:
+            self.assertFlags([f(member, "modified", added("x"))], {(member, "base"): base, (member, "head"): head},
+                             "%s: switches dependencies to or from workspace inheritance: serde (%s)" % (member, change))
 
     def test_a_new_manifest_with_dependencies_fails_and_an_unreadable_one_fails_closed(self):
         self.assertFlags([f("crates/x/Cargo.toml", patch=added("x"))], {("crates/x/Cargo.toml", "head"): '[dependencies]\nx = "1"\n'}, "new dependencies")
