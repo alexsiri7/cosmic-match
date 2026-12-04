@@ -19,7 +19,9 @@ pluginManagement {
 
 plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
-    id("com.android.application") version "8.11.1" apply false
+    id("com.android.application") version "9.5.2" apply false
+    // Not applied: AGP 9 compiles Kotlin itself (built-in Kotlin). Declaring KGP here only
+    // raises the Kotlin compiler AGP uses above its bundled default.
     id("org.jetbrains.kotlin.android") version "2.4.21" apply false
 }
 
