@@ -19,6 +19,12 @@ jobs:
       matrix:
         test: [integration_test/app_boot_test.dart, integration_test/scripted_match_test.dart]
       fail-fast: false
+    # The pre-install step and the emulator action must name the same system
+    # image, or the action downloads it again with a single attempt.
+    env:
+      EMULATOR_API_LEVEL: 34
+      EMULATOR_TARGET: google_apis
+      EMULATOR_ARCH: x86_64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,7 +83,7 @@ jobs:
       - name: Pre-install the emulator and system image
         run: |
           for attempt in 1 2 3; do
-            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator "system-images;android-34;google_apis;x86_64" --channel=0 > /dev/null; then
+            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator "system-images;android-$EMULATOR_API_LEVEL;$EMULATOR_TARGET;$EMULATOR_ARCH" --channel=0 > /dev/null; then
               exit 0
             fi
             echo "::warning ::Emulator SDK install attempt $attempt failed"
@@ -86,10 +92,20 @@ jobs:
           done
           exit 1
 
+      # `flutter test` can hang after installing the APK on the emulator and
+      # never report a result, until the job times out. Stop an attempt that
+      # runs far past a normal run (1-3 min) and retry it once; a test failure
+      # exits on its own and is never retried. The action runs each script
+      # line as its own `sh -c`, so the loop is folded onto one line.
       - name: Run integration tests on Android emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          script: flutter test ${{ matrix.test }}
+          api-level: ${{ env.EMULATOR_API_LEVEL }}
+          target: ${{ env.EMULATOR_TARGET }}
+          arch: ${{ env.EMULATOR_ARCH }}
+          script: >-
+            for attempt in 1 2; do
+            timeout --kill-after=30s 6m flutter test ${{ matrix.test }}; status=$?;
+            [ "$status" -eq 124 ] || [ "$status" -eq 137 ] || exit "$status";
+            echo "::warning ::flutter test attempt $attempt hung and was stopped";
+            done; exit 1
