@@ -470,7 +470,7 @@ coverage:
   - docs/privacy.html
   - SECURITY.md
   test_paths: []
-  notes: ANR reporting disabled (10.3.0 default is on) and session events disclosed in both docs; no test.
+  notes: ANR reporting and session tracking disabled, crash-only reporting described in both docs; no test.
 - id: CM-050
   status: partial
   code_paths:

@@ -23,7 +23,7 @@
 <p>No account is required and the app does not read contacts, location, advertising identifiers or other device identifiers. The app does not collect personal data on its own; any personal data in feedback you submit is data you chose to include.</p>
 
 <h2>Crash reporting</h2>
-<p>Release builds send crash reports and app-start/stop session events to Sentry.io. These include a stack trace, app version, device model, OS version and a random per-install identifier so Sentry can count how many installs an error affects. Each crash report also carries:</p>
+<p>Release builds send crash reports to Sentry.io when the app hits an error, and nothing else: no usage sessions, performance measurements or screen recordings are sent. Crash reports include a stack trace, app version, device model, OS version and a random per-install identifier so Sentry can count how many installs an error affects. Each crash report also carries:</p>
 <ul>
   <li><strong>Device and app context</strong> — language, region and time zone, light/dark theme, accessibility settings (such as bold text or reduced motion), whether the app was in the foreground, and hardware state reported by Android such as screen size, memory, storage and battery level.</li>
   <li><strong>Breadcrumbs</strong> — a short trail of events before the crash: app and screen lifecycle changes, system events such as connectivity or battery changes, and diagnostic messages the Flutter framework prints, including the description and stack trace of earlier non-fatal errors.</li>

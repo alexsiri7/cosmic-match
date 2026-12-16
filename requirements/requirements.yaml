@@ -627,16 +627,17 @@ requirements:
 
   - id: CM-049
     title: Crash-reporting event scope
-    statement: "While crash reporting is enabled, the system shall not report ANR events, and shall send Sentry session start/stop events carrying a random per-install identifier only as disclosed in the privacy policy."
+    statement: "While crash reporting is enabled, the system shall send crash reports only: no ANR events, no session start/stop events, no performance traces and no session replays."
     category: constraint
     priority: must
     status: active
     source: "Issue #379 (requirements-gap orphan)"
     acceptance:
       - "anrEnabled=false in Sentry options"
-      - "enableAutoSessionTracking is left at its SDK default (true), and docs/privacy.html and SECURITY.md §1 both disclose app-start/stop session events and the random per-install identifier"
-      - "A change that disables session tracking or enables ANR reporting updates docs/privacy.html and SECURITY.md in the same change (CM-045)"
-    notes: "Extends CM-031. ANR reporting is off so the sentry_flutter 9 bump (#329) did not widen what is sent; session tracking was disclosed in #312. Like CM-031, nothing inspects the options at runtime or in tests."
+      - "enableAutoSessionTracking=false in Sentry options, and no Session Replay sample rate is set"
+      - "docs/privacy.html and SECURITY.md §1 both describe crash-only reporting and the random per-install identifier"
+      - "A change that enables session tracking, replay or ANR reporting updates docs/privacy.html and SECURITY.md in the same change (CM-045)"
+    notes: "Extends CM-031. ANR reporting is off so the sentry_flutter 9 bump (#329) did not widen what is sent. Session tracking, disclosed in #312, was turned off in #475 on the owner's decision: crash reports only, no consent toggle. Like CM-031, nothing inspects the options at runtime or in tests."
 
   - id: CM-050
     title: Runtime IBM Plex Mono font fetch
