@@ -95,8 +95,11 @@ jobs:
       # `flutter test` can hang after installing the APK on the emulator and
       # never report a result, until the job times out. Stop an attempt that
       # runs far past a normal run (1-3 min) and retry it once; a test failure
-      # exits on its own and is never retried. The action runs each script
-      # line as its own `sh -c`, so the loop is folded onto one line.
+      # exits on its own and is never retried. After such a hang the emulator
+      # can ignore the action's `adb emu kill`, and the step then waits on it
+      # until the job times out, so the script kills the emulator itself.
+      # The action runs each script line as its own `sh -c`, so the script is
+      # folded onto one line.
       - name: Run integration tests on Android emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -106,6 +109,8 @@ jobs:
           script: >-
             for attempt in 1 2; do
             timeout --kill-after=30s 6m flutter test ${{ matrix.test }}; status=$?;
-            [ "$status" -eq 124 ] || [ "$status" -eq 137 ] || exit "$status";
+            [ "$status" -eq 124 ] || [ "$status" -eq 137 ] || break;
             echo "::warning ::flutter test attempt $attempt hung and was stopped";
-            done; exit 1
+            done;
+            pkill -9 -f "$ANDROID_HOME/emulator/";
+            exit "$status"
