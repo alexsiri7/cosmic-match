@@ -8,7 +8,6 @@ import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'package:cosmic_match/core/constants.dart';
 import 'package:cosmic_match/game/match3_game.dart';
@@ -20,7 +19,6 @@ import 'package:cosmic_match/services/feedback_service.dart';
 import 'package:cosmic_match/services/progress_service.dart';
 
 void main() {
-  setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
 
   testWidgets(
     'tapping Send feedback on HomeScreen opens feedback bottom sheet',
@@ -472,7 +470,6 @@ void main() {
         final msg = ex.toString();
         if (!msg.contains('Codec') &&
             !msg.contains('codec') &&
-            !msg.contains('google_fonts') &&
             !msg.contains('font')) {
           fail('Unexpected exception during submit flow: $ex');
         }

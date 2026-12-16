@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'package:cosmic_match/game/theme/cosmic_theme.dart';
 import 'package:cosmic_match/screens/home_screen.dart';
 
 void main() {
-  setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
 
   testWidgets('Send feedback button fires onFeedback', (tester) async {
     var feedbackCalled = false;

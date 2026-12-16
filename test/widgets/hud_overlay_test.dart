@@ -3,13 +3,11 @@
 // scoreNotifier via ValueListenableBuilder, which requires no widget tree embedding).
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:cosmic_match/game/match3_game.dart';
 import 'package:cosmic_match/services/feedback_service.dart';
 import 'package:cosmic_match/widgets/hud_overlay.dart';
 
 void main() {
-  setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
 
   group('HudOverlay', () {
     testWidgets('displays initial score 0 and best 0', (tester) async {

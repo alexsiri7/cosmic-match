@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import '../game/theme/cosmic_theme.dart';
 
 const _kCardFill = Color(0x0FFFFFFF); // 6% white fill
 const _kCardBorder = Color(0x1AFFFFFF); // 10% white border
@@ -31,7 +31,7 @@ class StatCard extends StatelessWidget {
         children: [
           Text(
             label,
-            style: GoogleFonts.ibmPlexMono(
+            style: TextStyle(fontFamily: kMonoFontFamily,
               fontSize: 9,
               letterSpacing: 1.5,
               color: Colors.white54,
@@ -40,7 +40,7 @@ class StatCard extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             value,
-            style: GoogleFonts.ibmPlexMono(
+            style: TextStyle(fontFamily: kMonoFontFamily,
               fontSize: 20,
               fontWeight: FontWeight.w500,
               color: accentColor,

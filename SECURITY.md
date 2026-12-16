@@ -28,7 +28,6 @@ blocked by `network_security_config.xml` (§4.2), and `FeedbackService` sends no
 |---|---|---|---|
 | Sentry (`SENTRY_DSN`) | Only in builds compiled with a `SENTRY_DSN` value (release CI on push; see below) | Crash reports only (no session or performance events); each report carries device/app context, breadcrumbs and the bundled package-name list (see below) | 90 days at Sentry |
 | Feedback worker (`FEEDBACK_WORKER_URL`, default `https://feedback.alexsiri7.workers.dev/`; `lib/services/feedback_service.dart`) | When the user submits in-app feedback with the consent box ticked, and when connectivity returns while the offline queue holds items. Not gated on `SENTRY_DSN`: every build has a worker URL | Feedback type, description, annotated screenshot, app version, OS and device model (the player can leave out the screenshot and device model; the OS name then stands in for the device); signed with `FEEDBACK_HMAC_SECRET` when one was compiled in (§6.3) | The Cloudflare Worker files it as a public GitHub issue on `alexsiri7/cosmic-match`, kept until deleted. Undelivered items stay in the encrypted local queue for at most 7 days (`kFeedbackQueueTtlDays`): older items are deleted unsent at launch and by every queue flush |
-| Google Fonts CDN (`google_fonts`; `lib/widgets/stat_card.dart`, `lib/screens/feedback_sheet.dart`) | The first time IBM Plex Mono is rendered; the font is not bundled as an asset, and is cached on device after download | A plain font-file request (IP address and user agent); no app data | Governed by Google's privacy policy |
 | Google Play (`in_app_update`; `lib/services/in_app_update_service.dart`) | On Android, a Play Core update check after the first frame; a flexible update is downloaded by the Play Store if one is available | The request is made by Google Play services on the app's behalf; no app data | Governed by Google's privacy policy |
 
 These match the disclosures in `docs/privacy.html`.
@@ -556,7 +555,7 @@ Production releases ship at 100% (`status: completed`) after approval; staged ro
   the Sentry project's IP-scrubbing setting keeps the sender's IP address from
   being stored (see §1, SEC-16). Sentry retains this data for 90 days (see `docs/privacy.html`)
 - Builds without a DSN send nothing to Sentry, but still reach the feedback
-  worker, Google Fonts and Google Play as described in §1
+  worker and Google Play as described in §1
 - In-app feedback (sent only after the user ticks the consent box) carries the
   description, annotated screenshot, app version, OS and device model, and is
   published as a public GitHub issue; the player can leave out the screenshot
@@ -636,7 +635,7 @@ Keep `--refresh-dependencies`: generating from a warm cache omits BOM and parent
 
 ### 11.2 Constraints
 
-- **Limited network surface**: V1 has no backend of its own; its network code is limited to the endpoints in §1 (Sentry, the feedback worker, Google Fonts, Google Play). A compromised dependency could reach the network through the `INTERNET` permission, but there are no user accounts or credentials on the device to exfiltrate. Risk level: LOW.
+- **Limited network surface**: V1 has no backend of its own; its network code is limited to the endpoints in §1 (Sentry, the feedback worker, Google Play). A compromised dependency could reach the network through the `INTERNET` permission, but there are no user accounts or credentials on the device to exfiltrate. Risk level: LOW.
 - **CI**: `.github/workflows/ci.yml` runs `flutter analyze`, `flutter test` and the release build on every pull request and on pushes to `main` and release tags, and `.github/workflows/unsafe-change.yml` gates factory-screened PRs against the denylist in `.github/unsafe-change.yml`. Every job runs `flutter pub get --enforce-lockfile` before any other flutter command, so a stale or hand-edited lockfile fails CI instead of resolving different transitive versions.
 
 ### 11.3 Quarterly Transitive Dependency Review

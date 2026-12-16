@@ -8,3 +8,6 @@ const Color kCosmicAccent  = Color(0xFFC87FE0);          // lavender accent ≈ 
 const Color kCosmicWarning = Color(0xFFF08A3E);          // orange alert tone
 const Color kBoardBackdrop = Color(0x59000000);          // 35% black board panel
 const Color kGridLine      = Color(0x0AFFFFFF);          // 4% white grid dividers
+
+// IBM Plex Mono, bundled under assets/fonts/ (pubspec.yaml `fonts:`; CM-050).
+const String kMonoFontFamily = 'IBMPlexMono';

@@ -1,6 +1,5 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../game/theme/cosmic_theme.dart';
 import '../widgets/frosted_card.dart';
 import '../widgets/star_row.dart';
@@ -63,7 +62,7 @@ class LevelCompleteModal extends StatelessWidget {
         children: [
           Text(
             'LEVEL 01 · CLEARED',
-            style: GoogleFonts.ibmPlexMono(
+            style: TextStyle(fontFamily: kMonoFontFamily,
               fontSize: 11,
               letterSpacing: 2.5,
               color: Colors.white.withValues(alpha: 0.65),
@@ -98,12 +97,12 @@ class LevelCompleteModal extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text('SCORE',
-                        style: GoogleFonts.ibmPlexMono(
+                        style: TextStyle(fontFamily: kMonoFontFamily,
                             fontSize: 10,
                             letterSpacing: 1.5,
                             color: Colors.white.withValues(alpha: 0.6))),
                     Text(score.toString(),
-                        style: GoogleFonts.ibmPlexMono(
+                        style: TextStyle(fontFamily: kMonoFontFamily,
                             fontSize: 20, fontWeight: FontWeight.w500)),
                   ],
                 ),
@@ -112,12 +111,12 @@ class LevelCompleteModal extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text('REWARD',
-                        style: GoogleFonts.ibmPlexMono(
+                        style: TextStyle(fontFamily: kMonoFontFamily,
                             fontSize: 10,
                             letterSpacing: 1.5,
                             color: Colors.white.withValues(alpha: 0.6))),
                     Text('+${stars * 100} COSMIC DUST',
-                        style: GoogleFonts.ibmPlexMono(
+                        style: TextStyle(fontFamily: kMonoFontFamily,
                             fontSize: 13, color: kCosmicAccent)),
                   ],
                 ),
@@ -184,7 +183,7 @@ class LevelFailedModal extends StatelessWidget {
         children: [
           Text(
             'LEVEL 01 · NO MOVES LEFT',
-            style: GoogleFonts.ibmPlexMono(
+            style: TextStyle(fontFamily: kMonoFontFamily,
               fontSize: 11,
               letterSpacing: 2.5,
               color: kCosmicWarning.withValues(alpha: 0.65),
@@ -204,7 +203,7 @@ class LevelFailedModal extends StatelessWidget {
           const SizedBox(height: 20),
           Text(
             'Score: $score',
-            style: GoogleFonts.ibmPlexMono(
+            style: TextStyle(fontFamily: kMonoFontFamily,
               fontSize: 13,
               color: Colors.white.withValues(alpha: 0.7),
             ),

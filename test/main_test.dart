@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'package:cosmic_match/game/match3_game.dart';
 import 'package:cosmic_match/game/theme/cosmic_theme.dart';
@@ -32,7 +31,6 @@ Future<void> pumpApp(WidgetTester tester, {FeedbackService? feedbackService}) as
 }
 
 void main() {
-  setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
 
   testWidgets('Play opens GameScreen and Back returns to HomeScreen', (tester) async {
     suppressFlameRiverpodDisposeError();

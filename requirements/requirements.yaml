@@ -409,7 +409,7 @@ requirements:
 
   - id: CM-032
     title: Unactionable-event crash filters
-    statement: "When Sentry captures an event matching a known unactionable shape — a lone 'Abort' exception whose frames are all in channel_buffers.dart, a lone 'Abort' whose frames are all syscall natives, or a google_fonts font-download failure — the system shall drop the event before sending; all other events shall pass through untouched."
+    statement: "When Sentry captures an event matching a known unactionable shape — a lone 'Abort' exception whose frames are all in channel_buffers.dart, or a lone 'Abort' whose frames are all syscall natives — the system shall drop the event before sending; all other events shall pass through untouched."
     category: functional
     priority: should
     status: active
@@ -418,6 +418,7 @@ requirements:
       - "Each filter drops exactly its documented shape and passes events with empty frames, mixed frames, or multiple exceptions"
       - "Frameless Abort events are NOT dropped (vacuous-every guard)"
       - "dropUnactionableEvents composes all filters in one beforeSend (Sentry allows only one callback)"
+    notes: "The google_fonts font-download filter (issues #140/#141) was removed with the google_fonts dependency when the font was bundled (issue #476)."
 
   - id: CM-033
     title: Release logging silence
@@ -434,7 +435,7 @@ requirements:
 
   - id: CM-034
     title: Platform and engine constraint
-    statement: "The system shall target Android (minSdk 26) built with Flutter and the Flame game engine, using Hive for local storage and Riverpod for state; the only network permission used is INTERNET (feedback + Sentry + fonts)."
+    statement: "The system shall target Android (minSdk 26) built with Flutter and the Flame game engine, using Hive for local storage and Riverpod for state; the only network permission used is INTERNET (feedback + Sentry + Google Play update checks; fonts are bundled, never downloaded)."
     category: constraint
     priority: must
     status: active
@@ -583,7 +584,7 @@ requirements:
     acceptance:
       - "docs/privacy.html is served by GitHub Pages (main branch, /docs) at kPrivacyPolicyUrl"
       - "The feedback sheet shows \"Privacy policy: <kPrivacyPolicyUrl>\" and its \"Copy privacy policy link\" button copies kPrivacyPolicyUrl to the clipboard"
-      - "Every endpoint in the SECURITY.md §1 network-endpoint table (Sentry, feedback worker, Google Fonts, Google Play) is named in docs/privacy.html, and wherever the page states the data sent or retention for an endpoint it matches the table"
+      - "Every endpoint in the SECURITY.md §1 network-endpoint table (Sentry, feedback worker, Google Play) is named in docs/privacy.html, and wherever the page states the data sent or retention for an endpoint it matches the table"
       - "A change that adds or removes a network endpoint, or changes what is sent to one, updates docs/privacy.html and the SECURITY.md table in the same change"
     notes: "Complements CM-022 (consent text) and CM-035 (endpoint configuration). The sync obligation is enforced by review; no automated check compares the two documents."
 
@@ -640,18 +641,17 @@ requirements:
     notes: "Extends CM-031. ANR reporting is off so the sentry_flutter 9 bump (#329) did not widen what is sent. Session tracking, disclosed in #312, was turned off in #475 on the owner's decision: crash reports only, no consent toggle. Like CM-031, nothing inspects the options at runtime or in tests."
 
   - id: CM-050
-    title: Runtime IBM Plex Mono font fetch
-    statement: "When text styled in IBM Plex Mono is first rendered, the system shall fetch the font from the Google Fonts CDN and cache it on device; when the fetch fails, the system shall fall back to the platform default font without crashing."
+    title: Bundled IBM Plex Mono font
+    statement: "The system shall render IBM Plex Mono text from font files bundled with the app and shall make no network request to obtain fonts."
     category: constraint
     priority: should
     status: active
-    source: "Issue #380 (requirements-gap orphan)"
+    source: "Issue #380 (requirements-gap orphan); issue #476 (owner decision: bundle the font)"
     acceptance:
-      - "IBM Plex Mono is not bundled as an asset (pubspec.yaml declares no fonts) and is styled only through GoogleFonts.ibmPlexMono in lib/widgets/stat_card.dart, lib/screens/home_screen.dart, lib/screens/game_screen.dart, lib/screens/feedback_sheet.dart and lib/screens/modals.dart"
-      - "GoogleFonts.config.allowRuntimeFetching is left at its package default (true) in the app"
-      - "A failed font download leaves the text rendered in the platform default font, and its Sentry event is dropped by dropGoogleFontsFetchFailure (CM-032)"
-      - "The Google Fonts CDN stays listed in the SECURITY.md §1 network-endpoint table and docs/privacy.html (CM-045)"
-    notes: "Fetching, caching and fallback are provided by package:google_fonts; the app has no font-loading code of its own. On failure the package rethrows as an unhandled async error, which is why CM-032 filters it (issues #140/#141). Tests disable runtime fetching in test/flutter_test_config.dart, so no test exercises the fetch."
+      - "pubspec.yaml declares the IBMPlexMono font family from assets/fonts/IBMPlexMono-Regular.ttf (weight 400) and assets/fonts/IBMPlexMono-Medium.ttf (weight 500), and bundles the font's SIL OFL 1.1 licence as assets/fonts/OFL.txt"
+      - "pubspec.yaml has no google_fonts dependency; IBM Plex Mono text is styled with TextStyle(fontFamily: kMonoFontFamily) in lib/widgets/stat_card.dart, lib/screens/home_screen.dart, lib/screens/game_screen.dart, lib/screens/feedback_sheet.dart and lib/screens/modals.dart"
+      - "No font CDN is listed in the SECURITY.md §1 network-endpoint table or docs/privacy.html (CM-045)"
+    notes: "Replaces the earlier runtime fetch from the Google Fonts CDN via package:google_fonts (issue #476). Fonts are IBM Plex Mono v2.3 from google/fonts ofl/ibmplexmono. A weight other than 400 or 500 renders with the nearest bundled face. test/game/bundled_font_test.dart asserts the bundled family and weights."
 
   - id: CM-051
     title: Score display formatting

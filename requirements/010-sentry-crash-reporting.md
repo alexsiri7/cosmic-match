@@ -9,4 +9,4 @@ updated: 2026-05-12
 Release builds may crash in ways that don't reproduce locally. Sentry captures exceptions automatically without sending PII or game content.
 
 ## What
-`sentry_flutter` integrated with `dropUnactionableEvents` filter (drops channel-buffer Abort errors and Google Fonts CDN fetch failures). DSN injected at build time via `--dart-define=SENTRY_DSN`. Blank DSN disables Sentry (opt-in for releases).
+`sentry_flutter` integrated with `dropUnactionableEvents` filter (drops channel-buffer Abort errors and syscall-native Abort errors). DSN injected at build time via `--dart-define=SENTRY_DSN`. Blank DSN disables Sentry (opt-in for releases).

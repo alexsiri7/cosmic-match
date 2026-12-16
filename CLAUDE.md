@@ -39,9 +39,8 @@ lib/
                   #   logger.dart — `gameLogger` (single project-wide logger instance)
                   #   constants.dart — `kTransparentPng` (1×1 PNG fallback for screenshot capture)
                   #   sentry_filters.dart — `dropUnactionableEvents` composite beforeSend filter; delegates to
-                  #     `dropUnactionableAbort` (#145, channel-buffer Abort),
-                  #     `dropSyscallAbort` (#197, syscall native-abort frames) and
-                  #     `dropGoogleFontsFetchFailure` (#140, google_fonts CDN fetch failures)
+                  #     `dropUnactionableAbort` (#145, channel-buffer Abort) and
+                  #     `dropSyscallAbort` (#197, syscall native-abort frames)
                   #   crc_integrity.dart — `canonicalizeMap()` / `computeHmac()` / `isValidHmac()` shared
                   #     HMAC-SHA256 integrity utilities (file name is historical; CRC32 was replaced in #201)
   game/           # Flame game, FSM, world, components
