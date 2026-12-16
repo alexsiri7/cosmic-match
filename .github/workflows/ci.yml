@@ -188,7 +188,20 @@ jobs:
         # --split-debug-info + --obfuscate produce the Dart debug symbols that
         # sentry_dart_plugin uploads in the next step, enabling server-side
         # symbolication of release stack traces.
-        run: flutter build appbundle --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER" --split-debug-info=build/symbols --obfuscate --dart-define=SENTRY_DSN="$SENTRY_DSN" --dart-define=FEEDBACK_WORKER_URL="$FEEDBACK_WORKER_URL" --dart-define=FEEDBACK_HMAC_SECRET="$FEEDBACK_HMAC_SECRET"
+        # The runner image lacks the NDK Flutter pins, so AGP downloads it during
+        # configuration with a single attempt; a truncated download fails the
+        # build (#554). Retry the build, clearing any partial NDK in between.
+        run: |
+          for attempt in 1 2 3; do
+            if flutter build appbundle --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER" --split-debug-info=build/symbols --obfuscate --dart-define=SENTRY_DSN="$SENTRY_DSN" --dart-define=FEEDBACK_WORKER_URL="$FEEDBACK_WORKER_URL" --dart-define=FEEDBACK_HMAC_SECRET="$FEEDBACK_HMAC_SECRET"; then
+              exit 0
+            fi
+            echo "::warning ::Build release AAB attempt $attempt failed"
+            [ "$attempt" -lt 3 ] || break
+            rm -rf "$ANDROID_HOME/ndk"
+            sleep $((attempt * 15))
+          done
+          exit 1
 
       - name: Upload debug symbols to Sentry (AAB)
         env:
