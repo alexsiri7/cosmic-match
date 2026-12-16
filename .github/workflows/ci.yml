@@ -168,6 +168,29 @@ jobs:
             exit 1
           fi
 
+      # The runner image lacks the NDK that Flutter pins (android/app uses
+      # flutter.ndkVersion), so AGP downloads it during configuration with no
+      # retry. A truncated download fails the whole build (#554). Install it
+      # here, retrying a bad download, so Gradle finds it already installed.
+      - name: Install Android NDK
+        run: |
+          NDK_VERSION="$(sed -n 's/^ *val ndkVersion: String = "\(.*\)"$/\1/p' \
+            "$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt")"
+          if [ -z "$NDK_VERSION" ]; then
+            echo "::error ::Could not read Flutter's default ndkVersion from FlutterExtension.kt — update this step for the new Flutter SDK layout."
+            exit 1
+          fi
+          for attempt in 1 2 3; do
+            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" \
+               && [ -f "$ANDROID_HOME/ndk/$NDK_VERSION/source.properties" ]; then
+              exit 0
+            fi
+            echo "::warning ::NDK $NDK_VERSION install attempt $attempt failed"
+            rm -rf "$ANDROID_HOME/ndk/$NDK_VERSION"
+            sleep $((attempt * 15))
+          done
+          exit 1
+
       # Gradle verifies every resolved dependency against
       # android/gradle/verification-metadata.xml in strict mode (SEC-12, #480); a
       # mismatch fails this step. Regenerate per SECURITY.md §11.1 after dependency bumps.
