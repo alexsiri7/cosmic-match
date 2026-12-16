@@ -72,11 +72,11 @@ Future<void> main() async {
           options.environment = kReleaseMode ? 'release' : 'debug';
           options.release =
               '${packageInfo.packageName}@${packageInfo.version}+${packageInfo.buildNumber}';
-          // V1 privacy defaults: no performance tracing, no PII, no screenshots.
+          // V1 privacy defaults: crash reports only (no session events, no performance
+          // tracing), no PII, no screenshots — the crash-only reporting disclosed in
+          // docs/privacy.html and SECURITY.md (#475). Update both if this changes.
           // Revisit tracesSampleRate when the app has a backend (post-V1).
-          // enableAutoSessionTracking is intentionally left at its default (true): session
-          // start/stop events and the SDK's random per-install id are disclosed in
-          // docs/privacy.html and SECURITY.md (#312). Update both if this changes.
+          options.enableAutoSessionTracking = false;
           options.tracesSampleRate = 0.0;
           // Not sufficient on its own to keep IP addresses out of Sentry: that also needs
           // the Sentry project's "Prevent Storing of IP Addresses" setting (SECURITY.md §1, SEC-16).
