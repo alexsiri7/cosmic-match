@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../game/theme/cosmic_theme.dart';
 import '../widgets/frosted_card.dart';
 import '../widgets/star_row.dart';
@@ -53,7 +52,7 @@ class HomeScreen extends StatelessWidget {
                   // Top bar
                   Text(
                     'GALAXY · LYRA',
-                    style: GoogleFonts.ibmPlexMono(
+                    style: TextStyle(fontFamily: kMonoFontFamily,
                       fontSize: 11,
                       letterSpacing: 2,
                       color: kCosmicAccent.withValues(alpha: 0.85),
@@ -63,7 +62,7 @@ class HomeScreen extends StatelessWidget {
                   const Spacer(),
                   Text(
                     'A MATCH-3 ODYSSEY',
-                    style: GoogleFonts.ibmPlexMono(
+                    style: TextStyle(fontFamily: kMonoFontFamily,
                       fontSize: 13,
                       letterSpacing: 3,
                       color: Colors.white.withValues(alpha: 0.55),
@@ -94,7 +93,7 @@ class HomeScreen extends StatelessWidget {
                       Flexible(
                         child: Text(
                           '50 levels · 5 galaxies · portrait only',
-                          style: GoogleFonts.ibmPlexMono(
+                          style: TextStyle(fontFamily: kMonoFontFamily,
                             fontSize: 11,
                             color: Colors.white.withValues(alpha: 0.7),
                           ),
@@ -159,7 +158,7 @@ class HomeScreen extends StatelessWidget {
         children: [
           Text(
             'RESUME',
-            style: GoogleFonts.ibmPlexMono(
+            style: TextStyle(fontFamily: kMonoFontFamily,
               fontSize: 10,
               letterSpacing: 1.5,
               color: Colors.white.withValues(alpha: 0.55),

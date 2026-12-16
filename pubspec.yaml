@@ -23,7 +23,6 @@ dependencies:
   sentry_flutter: ^10.6.0
   package_info_plus: ^10.2.2
   device_info_plus: ^13.3.0
-  google_fonts: ^9.0.0
   in_app_update: ^5.0.0
 
 dev_dependencies:
@@ -40,6 +39,13 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
+    - assets/fonts/OFL.txt
+  fonts:
+    - family: IBMPlexMono
+      fonts:
+        - asset: assets/fonts/IBMPlexMono-Regular.ttf
+        - asset: assets/fonts/IBMPlexMono-Medium.ttf
+          weight: 500
 
 # sentry_dart_plugin configuration.
 # Runs via `flutter pub run sentry_dart_plugin` after release builds in CI

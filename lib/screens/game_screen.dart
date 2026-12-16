@@ -1,6 +1,5 @@
 import 'package:flame_riverpod/flame_riverpod.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../game/match3_game.dart';
 import '../game/theme/cosmic_theme.dart';
 import '../widgets/stat_card.dart';
@@ -65,7 +64,7 @@ class _GameScreenState extends State<GameScreen> {
               ),
               Text(
                 'LEVEL 01 · LYRA',
-                style: GoogleFonts.ibmPlexMono(
+                style: TextStyle(fontFamily: kMonoFontFamily,
                   fontSize: 10,
                   letterSpacing: 2,
                   color: Colors.white.withValues(alpha: 0.55),
@@ -133,7 +132,7 @@ class _GameScreenState extends State<GameScreen> {
                     children: [
                       Text(
                         'GOAL',
-                        style: GoogleFonts.ibmPlexMono(
+                        style: TextStyle(fontFamily: kMonoFontFamily,
                           fontSize: 9,
                           letterSpacing: 1.5,
                           color: Colors.white.withValues(alpha: 0.55),
@@ -160,7 +159,7 @@ class _GameScreenState extends State<GameScreen> {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       child: Text(
         'TAP · SWAP · MATCH',
-        style: GoogleFonts.ibmPlexMono(
+        style: TextStyle(fontFamily: kMonoFontFamily,
           fontSize: 9,
           letterSpacing: 1.5,
           color: Colors.white.withValues(alpha: 0.7),

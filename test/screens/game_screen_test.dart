@@ -3,7 +3,6 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'package:cosmic_match/game/match3_game.dart';
 import 'package:cosmic_match/game/theme/cosmic_theme.dart';
@@ -22,7 +21,6 @@ class _StoredBestProgressService extends ProgressService {
 }
 
 void main() {
-  setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
 
   group('GameScreen button wiring', () {
     testWidgets('back button fires onBack', (tester) async {

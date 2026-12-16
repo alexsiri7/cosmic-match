@@ -4,7 +4,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../core/constants.dart';
 import '../core/logger.dart';
@@ -388,7 +387,7 @@ class _SheetHeader extends StatelessWidget {
         const SizedBox(height: 16),
         Text(
           'SEND FEEDBACK',
-          style: GoogleFonts.ibmPlexMono(
+          style: TextStyle(fontFamily: kMonoFontFamily,
             fontSize: 11,
             letterSpacing: 2.5,
             color: Colors.white.withValues(alpha: 0.65),
@@ -457,7 +456,7 @@ class _AnnotationCanvas extends StatelessWidget {
         child: Text(
           "The screenshot couldn't be loaded, so it won't be attached.",
           textAlign: TextAlign.center,
-          style: GoogleFonts.ibmPlexMono(fontSize: 12, color: kCosmicWarning),
+          style: TextStyle(fontFamily: kMonoFontFamily, fontSize: 12, color: kCosmicWarning),
         ),
       );
     }
@@ -531,15 +530,15 @@ class _DescriptionField extends StatelessWidget {
       controller: controller,
       maxLines: 3,
       maxLength: kMaxFeedbackMessageLength,
-      style: GoogleFonts.ibmPlexMono(fontSize: 13, color: Colors.white),
+      style: TextStyle(fontFamily: kMonoFontFamily, fontSize: 13, color: Colors.white),
       decoration: InputDecoration(
         hintText: 'Describe the issue...',
-        hintStyle: GoogleFonts.ibmPlexMono(
+        hintStyle: TextStyle(fontFamily: kMonoFontFamily,
           fontSize: 13,
           color: Colors.white.withValues(alpha: 0.4),
         ),
         helperText: 'At least $kMinFeedbackMessageLength characters',
-        helperStyle: GoogleFonts.ibmPlexMono(
+        helperStyle: TextStyle(fontFamily: kMonoFontFamily,
           fontSize: 11,
           color: Colors.white.withValues(alpha: 0.5),
         ),
@@ -593,7 +592,7 @@ class _PrivacyConsentState extends State<_PrivacyConsent> {
 
   @override
   Widget build(BuildContext context) {
-    final noteStyle = GoogleFonts.ibmPlexMono(
+    final noteStyle = TextStyle(fontFamily: kMonoFontFamily,
       fontSize: 11,
       color: Colors.white.withValues(alpha: 0.55),
     );
@@ -684,7 +683,7 @@ class _SubmitSection extends StatelessWidget {
               child: Text(
                 error,
                 textAlign: TextAlign.center,
-                style: GoogleFonts.ibmPlexMono(
+                style: TextStyle(fontFamily: kMonoFontFamily,
                   fontSize: 12,
                   color: Colors.redAccent,
                 ),
@@ -697,7 +696,7 @@ class _SubmitSection extends StatelessWidget {
             child: Center(
               child: Text(
                 'Try again in $cooldownSeconds seconds',
-                style: GoogleFonts.ibmPlexMono(
+                style: TextStyle(fontFamily: kMonoFontFamily,
                   fontSize: 12,
                   color: Colors.white.withValues(alpha: 0.5),
                 ),
@@ -753,7 +752,7 @@ class _IncludeSwitch extends StatelessWidget {
     return SwitchListTile(
       title: Text(
         label,
-        style: GoogleFonts.ibmPlexMono(
+        style: TextStyle(fontFamily: kMonoFontFamily,
           fontSize: 12,
           color: Colors.white.withValues(alpha: 0.7),
         ),
@@ -795,7 +794,7 @@ class _TypeButton extends StatelessWidget {
           alignment: Alignment.center,
           child: Text(
             label,
-            style: GoogleFonts.ibmPlexMono(
+            style: TextStyle(fontFamily: kMonoFontFamily,
               fontSize: 12,
               letterSpacing: 1,
               color: selected ? kCosmicAccent : Colors.white.withValues(alpha: 0.6),
