@@ -64,6 +64,11 @@ jobs:
       # downloads the NDK with a single attempt; either flake fails the build
       # `flutter test` runs inside the emulator step. Build once here with
       # retries so that build finds everything cached, without retrying tests.
+      # Maven Central's 429 is a rate limit shared across every GitHub-hosted
+      # runner's egress IP, not a one-off blip: a short retry gap just adds to
+      # the request volume that triggered it, so back off a full minute or
+      # more rather than seconds (PR #557 still saw 429s after 3 attempts
+      # spaced 15s/30s apart).
       - name: Pre-build the debug APK
         run: |
           for attempt in 1 2 3; do
@@ -73,7 +78,7 @@ jobs:
             echo "::warning ::Debug APK build attempt $attempt failed"
             [ "$attempt" -lt 3 ] || break
             rm -rf "$ANDROID_HOME/ndk"
-            sleep $((attempt * 15))
+            sleep $((attempt * 60))
           done
           exit 1
 
