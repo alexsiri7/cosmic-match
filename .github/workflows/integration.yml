@@ -15,10 +15,6 @@ jobs:
     name: Integration Tests (${{ matrix.test }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      EMULATOR_API_LEVEL: 34
-      EMULATOR_TARGET: google_apis
-      EMULATOR_ARCH: x86_64
     strategy:
       matrix:
         test: [integration_test/app_boot_test.dart, integration_test/scripted_match_test.dart]
@@ -58,13 +54,30 @@ jobs:
 
       - run: flutter pub get --enforce-lockfile
 
+      # Gradle resolves dependencies (a repository can answer 429) and AGP
+      # downloads the NDK with a single attempt; either flake fails the build
+      # `flutter test` runs inside the emulator step. Build once here with
+      # retries so that build finds everything cached, without retrying tests.
+      - name: Pre-build the debug APK
+        run: |
+          for attempt in 1 2 3; do
+            if flutter build apk --debug; then
+              exit 0
+            fi
+            echo "::warning ::Debug APK build attempt $attempt failed"
+            [ "$attempt" -lt 3 ] || break
+            rm -rf "$ANDROID_HOME/ndk"
+            sleep $((attempt * 15))
+          done
+          exit 1
+
       # android-emulator-runner downloads the emulator and system image with a
       # single sdkmanager attempt; a truncated download fails the job (#556).
       # Install them first with retries so the action's own install is a no-op.
       - name: Pre-install the emulator and system image
         run: |
           for attempt in 1 2 3; do
-            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator "system-images;android-$EMULATOR_API_LEVEL;$EMULATOR_TARGET;$EMULATOR_ARCH" --channel=0 > /dev/null; then
+            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator "system-images;android-34;google_apis;x86_64" --channel=0 > /dev/null; then
               exit 0
             fi
             echo "::warning ::Emulator SDK install attempt $attempt failed"
@@ -76,7 +89,7 @@ jobs:
       - name: Run integration tests on Android emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: ${{ env.EMULATOR_API_LEVEL }}
-          target: ${{ env.EMULATOR_TARGET }}
-          arch: ${{ env.EMULATOR_ARCH }}
+          api-level: 34
+          target: google_apis
+          arch: x86_64
           script: flutter test ${{ matrix.test }}
