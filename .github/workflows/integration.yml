@@ -19,6 +19,12 @@ jobs:
       matrix:
         test: [integration_test/app_boot_test.dart, integration_test/scripted_match_test.dart]
       fail-fast: false
+    # The pre-install step and the emulator action must name the same system
+    # image, or the action downloads it again with a single attempt.
+    env:
+      EMULATOR_API_LEVEL: 34
+      EMULATOR_TARGET: google_apis
+      EMULATOR_ARCH: x86_64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,10 +60,62 @@ jobs:
 
       - run: flutter pub get --enforce-lockfile
 
+      # Gradle resolves dependencies (a repository can answer 429) and AGP
+      # downloads the NDK with a single attempt; either flake fails the build
+      # `flutter test` runs inside the emulator step. Build once here with
+      # retries so that build finds everything cached, without retrying tests.
+      # Maven Central's 429 is a rate limit shared across every GitHub-hosted
+      # runner's egress IP, not a one-off blip: a short retry gap just adds to
+      # the request volume that triggered it, so back off a full minute or
+      # more rather than seconds (PR #557 still saw 429s after 3 attempts
+      # spaced 15s/30s apart).
+      - name: Pre-build the debug APK
+        run: |
+          for attempt in 1 2 3; do
+            if flutter build apk --debug; then
+              exit 0
+            fi
+            echo "::warning ::Debug APK build attempt $attempt failed"
+            [ "$attempt" -lt 3 ] || break
+            rm -rf "$ANDROID_HOME/ndk"
+            sleep $((attempt * 60))
+          done
+          exit 1
+
+      # android-emulator-runner downloads the emulator and system image with a
+      # single sdkmanager attempt; a truncated download fails the job (#556).
+      # Install them first with retries so the action's own install is a no-op.
+      - name: Pre-install the emulator and system image
+        run: |
+          for attempt in 1 2 3; do
+            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator "system-images;android-$EMULATOR_API_LEVEL;$EMULATOR_TARGET;$EMULATOR_ARCH" --channel=0 > /dev/null; then
+              exit 0
+            fi
+            echo "::warning ::Emulator SDK install attempt $attempt failed"
+            [ "$attempt" -lt 3 ] || break
+            sleep $((attempt * 15))
+          done
+          exit 1
+
+      # `flutter test` can hang after installing the APK on the emulator and
+      # never report a result, until the job times out. Stop an attempt that
+      # runs far past a normal run (1-3 min) and retry it once; a test failure
+      # exits on its own and is never retried. After such a hang the emulator
+      # can ignore the action's `adb emu kill`, and the step then waits on it
+      # until the job times out, so the script kills the emulator itself.
+      # The action runs each script line as its own `sh -c`, so the script is
+      # folded onto one line.
       - name: Run integration tests on Android emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          script: flutter test ${{ matrix.test }}
+          api-level: ${{ env.EMULATOR_API_LEVEL }}
+          target: ${{ env.EMULATOR_TARGET }}
+          arch: ${{ env.EMULATOR_ARCH }}
+          script: >-
+            for attempt in 1 2; do
+            timeout --kill-after=30s 6m flutter test ${{ matrix.test }}; status=$?;
+            [ "$status" -eq 124 ] || [ "$status" -eq 137 ] || break;
+            echo "::warning ::flutter test attempt $attempt hung and was stopped";
+            done;
+            pkill -9 -f "$ANDROID_HOME/emulator/";
+            exit "$status"
