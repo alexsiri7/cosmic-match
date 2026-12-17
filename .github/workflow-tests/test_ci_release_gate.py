@@ -140,6 +140,33 @@ class ReleaseGate(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertRegex(value.strip(), gated)
 
+    def test_throwaway_signed_builds_are_never_published(self):
+        jobs = ci_jobs()
+        for job_id in ("publish-internal", "publish-production"):
+            with self.subTest(job=job_id):
+                self.assertIn(
+                    "needs.release.outputs.used_real == 'yes'",
+                    top_level_conjuncts(jobs[job_id]["if"]),
+                )
+        published = {"release-aab", "release-apk", "release-mapping"}
+        uploads = [s for s in jobs["release"]["steps"] if "with" in s and "retention-days" in s["with"]]
+        for step in uploads:
+            with self.subTest(artifact=step["with"]["name"]):
+                if step["with"]["name"] in published:
+                    self.assertEqual(step["if"], "steps.keystore.outputs.used_real == 'yes'")
+                else:
+                    self.assertEqual(step["if"], "steps.keystore.outputs.used_real != 'yes'")
+                    self.assertTrue(step["with"]["name"].endswith("-ci-throwaway"))
+                    self.assertEqual(step["with"]["retention-days"], 7)
+
+    def test_signing_material_is_deleted_however_the_release_job_ends(self):
+        cleanup = ci_jobs()["release"]["steps"][-1]
+        self.assertEqual(cleanup["if"], "always()")
+        self.assertEqual(
+            set(cleanup["run"].split()),
+            {"rm", "-f", "android/cosmic-match-release.jks", "android/key.properties"},
+        )
+
     def test_release_job_has_no_environment(self):
         self.assertNotIn("environment", ci_jobs()["release"])
 
