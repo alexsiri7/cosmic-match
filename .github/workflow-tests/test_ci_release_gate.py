@@ -11,12 +11,15 @@ secret is environment-scoped and production waits for a reviewer (SEC-07,
 """
 import pathlib
 import re
+import subprocess
+import tempfile
 import unittest
 
 import yaml
 
 WORKFLOWS = pathlib.Path(__file__).resolve().parents[1] / "workflows"
 CI = WORKFLOWS / "ci.yml"
+REPO = WORKFLOWS.parents[1]
 PLAY_SECRET_WORKFLOWS = sorted(WORKFLOWS.glob("*.yml"))
 PUSH_ONLY = "github.event_name == 'push'"
 MAIN_ONLY = "github.ref == 'refs/heads/main'"
@@ -166,6 +169,30 @@ class ReleaseGate(unittest.TestCase):
             set(cleanup["run"].split()),
             {"rm", "-f", "android/cosmic-match-release.jks", "android/key.properties"},
         )
+
+    def resolve_version(self, ref, run_number):
+        [step] = [s for s in ci_jobs()["release"]["steps"] if s.get("name") == "Resolve version"]
+        with tempfile.NamedTemporaryFile("r") as env, tempfile.NamedTemporaryFile("r") as out:
+            subprocess.run(
+                ["bash", "-euo", "pipefail", "-c", step["run"]],
+                cwd=REPO,
+                env={"GITHUB_REF": ref, "GH_RUN_NUMBER": str(run_number),
+                     "GITHUB_ENV": env.name, "GITHUB_OUTPUT": out.name, "PATH": "/usr/bin:/bin"},
+                check=True,
+            )
+            return dict(line.split("=", 1) for line in env.read().split())
+
+    def test_tag_release_version_comes_from_the_tag_and_run_number(self):
+        self.assertEqual(
+            self.resolve_version("refs/tags/v1.4.0", 250),
+            {"BUILD_NAME": "1.4.0", "BUILD_NUMBER": "1250"},
+        )
+
+    def test_untagged_release_version_name_comes_from_pubspec(self):
+        pubspec_version = yaml.safe_load((REPO / "pubspec.yaml").read_text())["version"]
+        resolved = self.resolve_version("refs/heads/main", 7)
+        self.assertEqual(resolved["BUILD_NUMBER"], "1007")
+        self.assertEqual(resolved["BUILD_NAME"], pubspec_version.partition("+")[0])
 
     def test_release_job_has_no_environment(self):
         self.assertNotIn("environment", ci_jobs()["release"])
