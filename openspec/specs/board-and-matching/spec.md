@@ -45,6 +45,21 @@ Tapping a tile orthogonally adjacent to the selected tile SHALL clear the select
 - WHEN the player swipes it upward
 - THEN nothing happens
 
+### Requirement: A drag previews the swap
+
+While the board is idle, once a drag on a tile has travelled 30% of a tile's width, the tile SHALL follow the drag along its dominant direction, by at most half a tile, and the neighbour in that direction SHALL move a little the opposite way. When the drag ends, both tiles SHALL return to their own cells, and the swap SHALL start only if the drag travelled at least 30% of a tile's width. A cancelled drag SHALL return both tiles and SHALL NOT swap.
+
+#### Scenario: Short drag
+- GIVEN an idle board
+- WHEN the player drags a tile a fifth of a tile's width and lets go
+- THEN neither tile moves and no swap starts
+
+#### Scenario: Drag past the threshold
+- GIVEN an idle board
+- WHEN the player drags a tile a whole tile's width to the right
+- THEN the tile moves right by half a tile while the drag lasts and its right neighbour moves slightly left
+- AND on release both return to their cells and a swap with that neighbour starts
+
 ### Requirement: A swap that makes no match is undone
 
 When a swap produces no match, the system SHALL animate both tiles back to their original cells, restore the board, return to idle and award no points.
@@ -88,6 +103,10 @@ The game SHALL move only along its legal phases: idle to swapping; swapping to m
 - GIVEN tiles are falling
 - WHEN the player taps or swipes a tile
 - THEN the selection does not change and no swap starts
+
+### Requirement: An unexpected failure never leaves the board stuck
+
+When a swap or cascade fails unexpectedly, the system SHALL log the failure, SHALL stop a debug build, and SHALL return a release build to idle.
 
 #### Scenario: Recovering from an unexpected error
 - GIVEN a release build

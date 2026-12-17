@@ -48,3 +48,17 @@ The game screen SHALL show both the current score and the best score for the lev
 - GIVEN a stored best of 500
 - WHEN a cascade ends with the score at 300
 - THEN the stored best remains 500
+
+### Requirement: Large scores are shown compactly
+
+The game screen SHALL show the current and best scores as plain digits below 1,000, with a thousands separator from 1,000, and from 1,000,000 as millions to one decimal place with an M suffix.
+
+#### Scenario: Thousands
+- GIVEN a score of 12,345
+- WHEN the game screen is shown
+- THEN the score reads "12,345"
+
+#### Scenario: Millions
+- GIVEN a score of 1,500,000
+- WHEN the game screen is shown
+- THEN the score reads "1.5M"

@@ -35,6 +35,15 @@ Send feedback SHALL be reachable from the home screen and the game screen. It SH
 - WHEN the player opens feedback
 - THEN the sheet opens and can be submitted
 
+### Requirement: The screenshot can be panned while marking it
+
+A toggle SHALL switch the screenshot preview between drawing and panning. A mark SHALL land on the sent screenshot where it was drawn, however far the screenshot was panned.
+
+#### Scenario: Marking a panned screenshot
+- GIVEN the player switched to pan mode, moved the screenshot, and switched back to drawing
+- WHEN the player circles a tile on the screenshot
+- THEN the submitted screenshot shows the red circle on that tile
+
 ### Requirement: Submission requires a real description and consent
 
 Submit SHALL be enabled only when the trimmed description is 10 to 500 characters, the player has ticked a consent box that states exactly what is sent (type, description, app version, OS, plus screenshot and device model unless left out) and where it goes (a public GitHub issue) and for how long, no submission is in flight and no cooldown is active. The service SHALL independently reject descriptions outside those bounds. The sheet SHALL show the privacy policy's address and offer to copy it.
@@ -57,6 +66,16 @@ The sheet SHALL let the player leave out the screenshot and the device model, bo
 - GIVEN the player turns off both the screenshot and the device model
 - WHEN feedback is submitted
 - THEN no screenshot is sent, the OS name is sent in place of the device model, and the consent text names neither
+
+### Requirement: An oversized screenshot is left out, not the report
+
+When the annotated screenshot's base64 encoding is larger than 2 MB, the system SHALL send the report with an empty screenshot rather than refusing or truncating it, and the sheet SHALL tell the player the screenshot couldn't be attached. The service SHALL apply the same limit to every report it is given.
+
+#### Scenario: Screenshot too large
+- GIVEN an annotated screenshot whose base64 encoding is just over 2 MB
+- WHEN feedback is submitted
+- THEN the report is sent without a screenshot
+- AND the player is told the screenshot couldn't be attached
 
 ### Requirement: Feedback is sent to the worker and signed
 
@@ -144,3 +163,18 @@ The system SHALL block a submission within 30 seconds of the previous one, and a
 - GIVEN the rate-limit storage throws
 - WHEN the player submits
 - THEN the submission goes ahead
+
+### Requirement: Reports left without detail are closed
+
+Once a day, an issue labelled as needing more information that has had no activity for 7 days SHALL be marked stale with a comment saying it will be closed, and SHALL be closed after 7 more days without activity. Pull requests, issues without that label, and issues labelled security, human-needed or pinned SHALL never be marked or closed.
+
+#### Scenario: No reply
+- GIVEN a feedback issue labelled as needing more information, untouched for 7 days
+- WHEN the daily triage runs
+- THEN it is marked stale with a warning comment
+- AND it is closed if still untouched 7 days later
+
+#### Scenario: Security report
+- GIVEN an idle issue labelled both as needing more information and security
+- WHEN the daily triage runs
+- THEN it is left alone
