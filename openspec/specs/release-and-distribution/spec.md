@@ -17,7 +17,7 @@ The game SHALL run on Android 8 (API 26) and later, SHALL request no permission 
 
 ### Requirement: Network traffic is encrypted and app data stays out of backups
 
-The app SHALL refuse cleartext HTTP, SHALL trust only the system's certificate authorities, and SHALL exclude its data from Android backup, since its keys are bound to the device and would not restore elsewhere.
+The app SHALL refuse cleartext HTTP, SHALL trust only the system's certificate authorities, SHALL exclude its data from Android backup, since its keys are bound to the device and would not restore elsewhere, and SHALL run its main activity with an empty task affinity and single-top launch mode, so another app cannot slip its own screen into the game's task.
 
 #### Scenario: Plain HTTP
 - GIVEN an address using http://
@@ -114,7 +114,7 @@ Only a push to main or of a v* tag SHALL be given the release signing key. Any o
 
 ### Requirement: Main goes to internal testing and tags go to production
 
-When a push to main is built with the release key, the system SHALL upload its bundle to the Play Store internal track as a draft. When a v* tag push is built with the release key, the system SHALL, after a reviewer approves, publish its bundle to the production track and create a GitHub release holding the bundle and APK. A manually dispatched run SHALL build but never publish. Only the publishing jobs SHALL receive the Play Store credentials.
+A push to main built with the release key SHALL upload its bundle to the Play Store internal track as a draft. A v* tag push built with the release key SHALL publish its bundle to the production track and create a GitHub release holding the bundle and APK, first waiting for a reviewer once one is set up on the production environment (SECURITY.md §8.7). A manual dispatch SHALL build but never publish. Only the publishing jobs SHALL receive the Play Store credentials.
 
 #### Scenario: Merge to main
 - GIVEN a push to main built with the release key
