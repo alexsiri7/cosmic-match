@@ -85,6 +85,12 @@ jobs:
           cache: true
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        # The default cleanup purges every .pom/.module file before saving the
+        # cache: a warm build does not mark them as used, yet strict dependency
+        # verification needs them, so each run fetched them all again and could
+        # be rate limited by Maven Central (HTTP 429, #560).
+        with:
+          cache-cleanup: never
 
       - run: flutter pub get --enforce-lockfile
 
@@ -191,6 +197,8 @@ jobs:
         # The runner image lacks the NDK Flutter pins, so AGP downloads it during
         # configuration with a single attempt; a truncated download fails the
         # build (#554). Retry the build, clearing any partial NDK in between.
+        # With a cold Gradle cache the build can also hit a Maven Central rate
+        # limit (HTTP 429, #560), which takes a minute or more to clear.
         run: |
           for attempt in 1 2 3; do
             if flutter build appbundle --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER" --split-debug-info=build/symbols --obfuscate --dart-define=SENTRY_DSN="$SENTRY_DSN" --dart-define=FEEDBACK_WORKER_URL="$FEEDBACK_WORKER_URL" --dart-define=FEEDBACK_HMAC_SECRET="$FEEDBACK_HMAC_SECRET"; then
@@ -199,7 +207,7 @@ jobs:
             echo "::warning ::Build release AAB attempt $attempt failed"
             [ "$attempt" -lt 3 ] || break
             rm -rf "$ANDROID_HOME/ndk"
-            sleep $((attempt * 15))
+            sleep $((attempt * 60))
           done
           exit 1
 
