@@ -55,7 +55,7 @@ lib/
   models/         # Pure data: Score, TileType, LevelProgress, PendingFeedback (offline queue item),
                   #   FeedbackResult (submit outcome) and feedbackOutcomeMessage (outcome → player copy),
                   #   ScreenshotAnnotation (feedback strokes + pan; preview → image transform)
-  screens/        # Flutter screens: HomeScreen, MapScreen, GameScreen, modals
+  screens/        # Flutter screens: HomeScreen, GameScreen, modals
                   #   FeedbackSheet — bottom-sheet with screenshot annotation overlay
                   # Navigation: _Screen enum + _buildScreen() in main.dart
   services/       # Hive persistence (ProgressService) and key management (KeyService)
