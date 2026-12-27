@@ -53,6 +53,25 @@ void main() {
     expect(find.byType(GameScreen), findsNothing);
   });
 
+  testWidgets('Play, Back, Play reuses the game without errors', (tester) async {
+    suppressFlameRiverpodDisposeError();
+    await pumpApp(tester);
+
+    await tester.tap(find.textContaining('PLAY LEVEL'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    await tester.tap(find.byIcon(Icons.chevron_left));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.textContaining('PLAY LEVEL'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(GameScreen), findsOneWidget);
+  });
+
   testWidgets('clearing the feedback queue shows the cleared snackbar when the service succeeds',
       (tester) async {
     await pumpApp(tester, feedbackService: _FakeFeedbackService(clearResult: true));
