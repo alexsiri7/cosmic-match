@@ -70,7 +70,7 @@ lib/
                   #     SEC-RPT-008): sealed RateLimitDecision (Allowed/CoolingDown/HourlyCapReached)
                   #   RateLimitService — loads/saves the limiter state through a RateLimitStore
                   #     (FlutterSecureStorage in production) and applies the policy; fails open on storage error
-  widgets/        # Flutter overlay widgets (HudOverlay — driven by Match3Game.scoreNotifier)
+  widgets/        # Shared Flutter widgets (StatCard)
 test/             # Unit tests mirror lib/ structure
 ```
 

@@ -44,9 +44,6 @@ class Match3Game extends FlameGame<GridWorld> with RiverpodGameMixin {
     // layout math (which computes positions relative to top-left) renders
     // the board correctly instead of drifting into the bottom-right.
     camera.viewfinder.anchor = Anchor.topLeft;
-    if (overlays.registeredOverlays.contains('hud')) {
-      overlays.add('hud');
-    }
     gameLogger.d('Match3Game loaded');
   }
 

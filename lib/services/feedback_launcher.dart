@@ -29,10 +29,9 @@ Future<String> _deviceName() async {
 
 /// Captures a screenshot and opens the feedback bottom sheet.
 ///
-/// Shared by the home/game screen feedback button (via main.dart) and the
-/// HUD overlay's in-game feedback button. When the player leaves out the
-/// device model, only the OS name is sent in its place and
-/// `device_info_plus` is not queried.
+/// Shared by the home/game screen feedback button (via main.dart). When the
+/// player leaves out the device model, only the OS name is sent in its place
+/// and `device_info_plus` is not queried.
 Future<void> launchFeedback({
   required BuildContext context,
   required FeedbackService service,
