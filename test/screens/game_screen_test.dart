@@ -90,6 +90,23 @@ void main() {
     expect(find.text('1,200'), findsOneWidget);
   });
 
+  testWidgets('score cards update when scoreNotifier changes', (tester) async {
+    final game = Match3Game(rng: Random(42));
+    await tester.pumpWidget(ProviderScope(
+      child: MaterialApp(
+        home: GameScreen(game: game, onBack: () {}, onFeedback: () {}),
+      ),
+    ));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+
+    game.scoreNotifier.value = (score: 300, best: 900);
+    await tester.pump();
+
+    expect(find.text('300'), findsOneWidget);
+    expect(find.text('900'), findsOneWidget);
+  });
+
   testWidgets('GameScreen background is kCosmicInk', (tester) async {
     await tester.pumpWidget(ProviderScope(
       child: MaterialApp(

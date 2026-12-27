@@ -54,97 +54,109 @@ class _GameScreenState extends State<GameScreen> {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
       child: Column(
         children: [
-          // Top row: back, level label, pause
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _circleButton(
-                onTap: widget.onBack,
-                child: const Icon(Icons.chevron_left, size: 18, color: Colors.white),
-              ),
-              Text(
-                'LEVEL 01 · LYRA',
-                style: TextStyle(fontFamily: kMonoFontFamily,
-                  fontSize: 10,
-                  letterSpacing: 2,
-                  color: Colors.white.withValues(alpha: 0.55),
-                ),
-              ),
-              Row(children: [
-                _circleButton(
-                  onTap: () {},
-                  child: const Icon(Icons.pause, size: 14, color: Colors.white),
-                ),
-                const SizedBox(width: 6),
-                _circleButton(
-                  onTap: widget.onFeedback,
-                  child: const Icon(Icons.mail_outline, size: 14, color: Colors.white),
-                ),
-              ]),
-            ],
-          ),
+          _buildTopBar(),
           const SizedBox(height: 10),
-          // Stats row
-          Row(
-            children: [
-              Expanded(
-                flex: 2,
-                child: ValueListenableBuilder<({int score, int best})>(
-                  valueListenable: widget.game.scoreNotifier,
-                  builder: (_, data, __) => StatCard(
-                    label: 'SCORE',
-                    value: formatGameScore(data.score),
-                    accentColor: kCosmicAccent,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: ValueListenableBuilder<({int score, int best})>(
-                  valueListenable: widget.game.scoreNotifier,
-                  builder: (_, data, __) => StatCard(
-                    label: 'BEST',
-                    value: formatGameScore(data.best),
-                    accentColor: kCosmicAccent,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: StatCard(label: 'MOVES', value: '∞', accentColor: kCosmicAccent),
-              ),
-            ],
-          ),
+          _buildStatsRow(),
           const SizedBox(height: 10),
-          // Goal bar placeholder
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.06),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-              borderRadius: BorderRadius.circular(12),
+          _buildGoalBar(),
+        ],
+      ),
+    );
+  }
+
+  // Top row: back, level label, pause
+  Widget _buildTopBar() {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        _circleButton(
+          onTap: widget.onBack,
+          child: const Icon(Icons.chevron_left, size: 18, color: Colors.white),
+        ),
+        Text(
+          'LEVEL 01 · LYRA',
+          style: TextStyle(fontFamily: kMonoFontFamily,
+            fontSize: 10,
+            letterSpacing: 2,
+            color: Colors.white.withValues(alpha: 0.55),
+          ),
+        ),
+        Row(children: [
+          _circleButton(
+            onTap: () {},
+            child: const Icon(Icons.pause, size: 14, color: Colors.white),
+          ),
+          const SizedBox(width: 6),
+          _circleButton(
+            onTap: widget.onFeedback,
+            child: const Icon(Icons.mail_outline, size: 14, color: Colors.white),
+          ),
+        ]),
+      ],
+    );
+  }
+
+  // Stats row
+  Widget _buildStatsRow() {
+    return Row(
+      children: [
+        Expanded(
+          flex: 2,
+          child: ValueListenableBuilder<({int score, int best})>(
+            valueListenable: widget.game.scoreNotifier,
+            builder: (_, data, __) => StatCard(
+              label: 'SCORE',
+              value: formatGameScore(data.score),
+              accentColor: kCosmicAccent,
             ),
-            child: Row(
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: ValueListenableBuilder<({int score, int best})>(
+            valueListenable: widget.game.scoreNotifier,
+            builder: (_, data, __) => StatCard(
+              label: 'BEST',
+              value: formatGameScore(data.best),
+              accentColor: kCosmicAccent,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: StatCard(label: 'MOVES', value: '∞', accentColor: kCosmicAccent),
+        ),
+      ],
+    );
+  }
+
+  // Goal bar placeholder
+  Widget _buildGoalBar() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.06),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'GOAL',
-                        style: TextStyle(fontFamily: kMonoFontFamily,
-                          fontSize: 9,
-                          letterSpacing: 1.5,
-                          color: Colors.white.withValues(alpha: 0.55),
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      const Text(
-                        'Tap to match!',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                      ),
-                    ],
+                Text(
+                  'GOAL',
+                  style: TextStyle(fontFamily: kMonoFontFamily,
+                    fontSize: 9,
+                    letterSpacing: 1.5,
+                    color: Colors.white.withValues(alpha: 0.55),
                   ),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'Tap to match!',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
                 ),
               ],
             ),
